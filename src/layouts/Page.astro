@@ -82,7 +82,10 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
         <div class="dissolve" data-dissolve></div>
         <div class="peaks" data-peaks></div>
         <footer>
-          <p>{name}<br />(c) {new Date().getFullYear()}</p>
+          <div class="wide">
+            <p class="head">{name}</p>
+            <p>(c) {new Date().getFullYear()}</p>
+          </div>
           <div>
             <h2>{t.pages}</h2>
             <ul>{pages.map(([href, label]) => <li><a href={base + href}>{label}</a></li>)}</ul>
@@ -91,11 +94,14 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
             <h2>{t.elsewhere}</h2>
             <ul>{links.map((l) => <li><a href={l.href}>{l.label} <Arrow /></a></li>)}</ul>
           </div>
-          <div>
+          <div class="wide">
             <h2>{contact}</h2>
             <ul><li><a href={`mailto:${email}`}>{email} <Arrow /></a></li></ul>
           </div>
-          <p>{t.facts[0].label} {t.facts[0].value}</p>
+          <div class="wide">
+            <p class="head">{t.facts[0].label}</p>
+            <p>{t.facts[0].value}</p>
+          </div>
         </footer>
       </div>
     </main>
@@ -415,8 +421,8 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
   }
   footer {
     display: grid;
-    grid-template-columns: 2fr 1fr 1fr 1fr auto;
-    align-items: end;
+    grid-template-columns: repeat(5, auto);
+    justify-content: space-between;
     gap: 2rem;
     margin-inline: calc(-1 * var(--edge)) calc(-1 * (var(--edge) + var(--rail)));
     padding: 2rem calc(var(--edge) + var(--rail)) 2rem var(--edge);
@@ -432,10 +438,8 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
   .content footer a:hover {
     color: var(--mint);
   }
-  footer > div {
-    align-self: start;
-  }
-  footer h2 {
+  footer h2,
+  footer .head {
     width: fit-content;
     margin-bottom: 0.75rem;
     border-bottom: 1px dashed currentColor;
@@ -448,21 +452,16 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
   }
   footer li a {
     display: inline-block;
-    padding-block: 0.15rem;
   }
-  footer > p:last-child {
-    color: var(--steel);
-    text-align: right;
+  footer li + li {
+    margin-top: 0.3rem;
   }
   @media (max-width: 1199px) {
     footer {
-      grid-template-columns: 1fr 1fr 1fr;
-    }
-    footer > p {
-      grid-column: 1 / -1;
-    }
-    footer > p:last-child {
-      text-align: left;
+      grid-template-columns: repeat(3, auto);
+      /* Clear of the rail's label. */
+      justify-content: start;
+      column-gap: 3rem;
     }
   }
   @media (max-width: 799px) {
@@ -471,9 +470,11 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
     }
     footer {
       grid-template-columns: 1fr 1fr;
+      justify-content: stretch;
+      column-gap: 2rem;
     }
-    /* The email address needs the full width. */
-    footer > div:last-of-type {
+    /* The email address and the coordinates need the full width. */
+    footer > .wide {
       grid-column: 1 / -1;
     }
     :root {

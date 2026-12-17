@@ -4,7 +4,7 @@ export interface Constellation {
   lines: [number, number][];
 }
 
-/** One simple shape per page, shown in the corner. The big one on the home page steps through them, at most 4 stars each. */
+/** One simple shape per page, at most 4 stars each. The big one on the home page steps through them, though phones skip Crux. */
 export const constellations = {
   crux: {
     stars: [['Gacrux', 0.02, -0.95], ['Acrux', -0.02, 0.95], ['Mimosa', -0.75, -0.1], ['Imai', 0.75, -0.3]],

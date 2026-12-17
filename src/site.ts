@@ -33,7 +33,7 @@ const en = {
     'I also pass on what I know. I teach Python at Gymnázium Oty Pavla and Blender at camps and summer schools, more than 100 students so far. At my own school I lead the AI lab community, where students build projects with AI.',
     'I learn fast and dive straight in. I am looking for opportunities to bring that to real-world development.',
   ],
-  crux: 'Křížek is Czech for “little cross”, which is why the home page opens under Crux, the Southern Cross, the smallest constellation in the sky.',
+  crux: 'Křížek is Czech for “little cross”. The sky has one too: Crux, the Southern Cross, its smallest constellation.',
   skills: [
     'Python, C#, C++, JavaScript, Bash, SQL, HTML and CSS',
     'PyTorch, TensorFlow, NumPy and Pandas',
@@ -109,7 +109,7 @@ const cs: typeof en = {
     'Znalosti předávám dál. Učím Python na Gymnáziu Oty Pavla a Blender na kempech a letních školách, celkem už přes 100 studentů. Na své škole vedu komunitu AI labu, která tvoří projekty s pomocí AI.',
     'Učím se rychle a pouštím se do věcí bez zaváhání. Hledám příležitosti, kde můžu tenhle přístup zúročit v reálném vývoji.',
   ],
-  crux: 'Křížek je malý kříž, a tak se úvodní stránka otevírá pod Jižním křížem, nejmenším souhvězdím na obloze.',
+  crux: 'Křížek je malý kříž. Jeden má i obloha: Jižní kříž, své nejmenší souhvězdí.',
   skills: [
     'Python, C#, C++, JavaScript, Bash, SQL, HTML a CSS',
     'PyTorch, TensorFlow, NumPy a Pandas',

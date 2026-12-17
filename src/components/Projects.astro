@@ -12,6 +12,7 @@ const { projects } = copyFor(Astro.params.lang);
         <p>{p.text}</p>
         <p class="mono">
           {[p.year, p.stack].filter(Boolean).join(' · ')}
+          {p.site && <>· <a href={p.site.href}>{p.site.label}</a></>}
         </p>
       </div>
     </section>

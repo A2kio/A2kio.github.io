@@ -7,6 +7,7 @@ export const links = [
   { label: 'LinkedIn', href: 'https://www.linkedin.com/in/frederik-k%C5%99%C3%AD%C5%BEek-9b0382356/' },
 ];
 export const instagram = { label: 'Instagram', handle: '@iblamefrederik', href: 'https://www.instagram.com/iblamefrederik/' };
+const school = { label: 'ssps.cz', href: 'https://ssps.cz/' };
 const coordinates = '50.0755°\u00a0N,\u00a014.4378°\u00a0E'; // never split over two lines
 
 interface Project {
@@ -15,6 +16,8 @@ interface Project {
   stack: string;
   text: string;
   href?: string;
+  /** A link shown after the stack. */
+  site?: { label: string; href: string };
 }
 
 const en = {
@@ -50,6 +53,7 @@ const en = {
       title: 'AI lab',
       year: 'Ongoing',
       stack: 'Community lead, Smíchovská střední',
+      site: school,
       text: 'I lead the AI lab at my school, Smíchovská střední in Prague. It is a community of students who build projects with AI. The lab was developing its own AI and machine learning even before the GPT-3 boom.',
     },
     {
@@ -125,6 +129,7 @@ const cs: typeof en = {
       title: 'AI lab',
       year: 'Současnost',
       stack: 'Vedoucí komunity, Smíchovská střední',
+      site: school,
       text: 'Na své škole, Smíchovské střední v Praze, vedu AI lab. Je to komunita studentů, která tvoří projekty s pomocí AI. Lab vyvíjel vlastní AI a strojové učení už před boomem GPT-3.',
     },
     {

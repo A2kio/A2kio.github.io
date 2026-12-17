@@ -564,6 +564,7 @@ const t = copyFor(Astro.params.lang);
 
   let horizon: HTMLElement | null = null;
   let footer: HTMLElement | null = null;
+  let figureGap: HTMLElement | null = null;
   let edgeY = NaN;
   let enteredAt = 0;
   let settle = 0; // leftover distance when a new page puts the horizon elsewhere
@@ -849,11 +850,14 @@ const t = copyFor(Astro.params.lang);
   }
   function drawFigure(top: number, sec: number) {
     const narrow = W < 1100; // no room beside the text, so it goes below
-    const R = narrow ? Math.min(W * 0.19, H * 0.095) : Math.min(W * 0.19, H * 0.27);
-    const cx = (W - 48) * (narrow ? 0.62 : 0.71);
-    const cy = narrow ? top + skyH * 0.68 : H * 0.51 - scrollY * (still.matches ? 1 : 0.8);
+    // Phones leave a gap for it in the text. It moves with the page there, or it would slide over the words.
+    const gap = figureGap?.getBoundingClientRect();
+    const inGap = gap && gap.height > 0;
+    const R = inGap ? gap.height * 0.34 : narrow ? Math.min(W * 0.19, H * 0.095) : Math.min(W * 0.19, H * 0.27);
+    const cx = inGap ? gap.left + gap.width / 2 : (W - 48) * (narrow ? 0.62 : 0.71);
+    const cy = inGap ? gap.top + gap.height * 0.47 : narrow ? top + skyH * 0.68 : H * 0.51 - scrollY * (still.matches ? 1 : 0.8);
     const px = narrow ? 1.5 : 3;
-    const scale = narrow ? 0.85 : Math.max(0.7, Math.min(1.15, R / 250));
+    const scale = inGap ? 1 : narrow ? 0.85 : Math.max(0.7, Math.min(1.15, R / 250));
     if (cy < -R * 1.6) return; // scrolled away
     hit = { x: cx, y: cy, r: R * 1.25 };
 
@@ -1227,6 +1231,7 @@ const t = copyFor(Astro.params.lang);
   function enter() {
     horizon = document.querySelector('[data-horizon]');
     footer = document.querySelector('[data-dissolve]');
+    figureGap = document.querySelector('[data-figure]');
     const name = document.body.dataset.sky as Sky;
     if (WORDS !== words()) {
       WORDS = words();

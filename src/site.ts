@@ -6,6 +6,7 @@ export const links = [
   { label: 'GitHub', href: 'https://github.com/A2kio' },
   { label: 'LinkedIn', href: 'https://www.linkedin.com/in/frederik-k%C5%99%C3%AD%C5%BEek-9b0382356/' },
 ];
+export const instagram = { label: 'Instagram', handle: '@iblamefrederik', href: 'https://www.instagram.com/iblamefrederik/' };
 const coordinates = '50.0755°\u00a0N,\u00a014.4378°\u00a0E'; // never split over two lines
 
 interface Project {
@@ -20,7 +21,7 @@ const en = {
   lang: 'en',
   role: 'I study cybersecurity and build things people can really use. Right now, that is my own local AI assistant.',
   facts: [
-    { label: 'Prague', value: coordinates },
+    { label: 'Prague\u00a05, Smíchov, 150\u00a000', value: coordinates },
     { label: 'Focus', value: 'AI and Python' },
     { label: 'Open to', value: 'Real-world development' },
   ],
@@ -81,6 +82,7 @@ const en = {
   onThisPage: 'On this page',
   previous: 'Previous section',
   next: 'Next section',
+  backToTop: 'back to the top',
   clickMe: 'click me',
 };
 
@@ -88,7 +90,7 @@ const cs: typeof en = {
   lang: 'cs',
   role: 'Studuji kybernetickou bezpečnost a stavím věci, které lidé opravdu využijí. Právě teď je to vlastní lokální AI asistent.',
   facts: [
-    { label: 'Praha', value: coordinates },
+    { label: '150\u00a000 Praha\u00a05 – Smíchov', value: coordinates },
     { label: 'Zaměření', value: 'AI a Python' },
     { label: 'Hledám', value: 'Příležitost v reálném vývoji' },
   ],
@@ -148,6 +150,7 @@ const cs: typeof en = {
   onThisPage: 'Na této stránce',
   previous: 'Předchozí sekce',
   next: 'Další sekce',
+  backToTop: 'zpět nahoru',
   clickMe: 'klikni',
 };
 

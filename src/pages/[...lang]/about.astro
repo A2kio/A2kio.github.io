@@ -23,7 +23,7 @@ const t = copyFor(Astro.params.lang);
     <h2>{t.menu.contact}</h2>
     <ul class="inline">
       <li><a href={`tel:${phone.replaceAll(' ', '')}`}>{phone}</a></li>
-      <li>{t.facts[0].label} {t.facts[0].value}</li>
+      <li>{t.facts[0].label}<br />{t.facts[0].value}</li>
     </ul>
   </section>
 </Page>

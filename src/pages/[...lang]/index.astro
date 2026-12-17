@@ -15,6 +15,7 @@ const base = t.lang === 'cs' ? '/cs' : '';
 >
   <Fragment slot="top">
     <h1>{name}</h1>
+    <div class="figure" data-figure></div>
     <p>{t.role}</p>
     <dl>{t.facts.map((f) => <div><dt class="mono">{f.label}</dt><dd>{f.value}</dd></div>)}</dl>
     <a class="cta mono" href={`${base}/work`}>{t.explore} <span aria-hidden="true">↗</span></a>
@@ -43,6 +44,10 @@ const base = t.lang === 'cs' ? '/cs' : '';
   /* First name over last name, leaving the right side to the constellations. */
   h1 {
     width: min-content;
+  }
+  /* On phones the constellation is drawn here, between the name and the text. */
+  .figure {
+    display: none;
   }
   dl {
     display: flex;
@@ -74,6 +79,24 @@ const base = t.lang === 'cs' ? '/cs' : '';
   @media (max-width: 1099px) {
     .cta {
       margin-bottom: 24svh;
+    }
+  }
+  @media (max-width: 799px) {
+    .figure {
+      display: block;
+      height: clamp(14rem, 36svh, 20rem);
+      margin-block: 1rem;
+    }
+    dl {
+      gap: 1rem 2rem;
+      margin-top: 1.5rem;
+    }
+    dd {
+      font-size: 0.95rem;
+    }
+    .cta {
+      margin-block: 1.5rem 10svh;
+      font-size: 0.875rem;
     }
   }
   .cta:hover {

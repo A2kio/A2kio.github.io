@@ -142,6 +142,7 @@ const t = copyFor(Astro.params.lang);
   let peakPx = 4, peakH = 0;
   let post = 0; // where the telescope stands
   let hill = (_x: number) => 0;
+  let trees: { x: number; foot: number; tall: number }[] = [];
   let aim = NaN, pan = 0;
   // Far to near. Heights are shares of the scene, steps are pixels between summits.
   const RANGES = [
@@ -200,17 +201,29 @@ const t = copyFor(Astro.params.lang);
     post = Math.round(w * (W < 800 ? 0.3 : 0.31));
     hill = (x) =>
       Math.round(h * 0.94 - h * 0.1 * Math.exp(-(((x - post) / 46) ** 2)) + (noise(x * 0.07, 59) - 0.5) * 8 * Math.min(1, Math.abs(x - post) / 40));
+    trees = [];
     for (let x = 0; x < w; x++) {
       dot(x, hill(x), BLACK, h);
       if (Math.abs(x - post) < 34 || hash(x, 0, 63) > 0.16) continue;
-      const tall = 9 + Math.floor(hash(x, 0, 64) * 15);
-      for (let k = 0; k < tall; k++) {
-        const half = Math.floor((k / tall) * 3 + (k % 4) * 0.7);
-        for (let i = -half; i <= half; i++) dot(x + i, hill(x) - tall + k, BLACK, 2);
-      }
+      trees.push({ x, foot: hill(x), tall: 9 + Math.floor(hash(x, 0, 64) * 15) });
     }
 
     aim = NaN;
+  }
+
+  /** The trees on the near hill. Gusts roll over them from left to right, and the tips bend the most. */
+  function drawTrees(sec: number) {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = BLACK;
+    for (const { x, foot, tall } of trees) {
+      const gust = noise(x * 0.018 - sec * 0.45, 65);
+      const flutter = Math.sin(sec * (1.8 + hash(x, 0, 66)) + hash(x, 0, 67) * 6);
+      const lean = still.matches ? 0 : (gust * gust * 5 + flutter * (0.4 + gust * 0.8)) * (tall / 18);
+      for (let k = 0; k < tall; k++) {
+        const half = Math.floor((k / tall) * 3 + (k % 4) * 0.7);
+        ctx.fillRect(x - half + Math.round(lean * (1 - k / tall) ** 1.5), foot - tall + k, half * 2 + 1, 2);
+      }
+    }
   }
 
   /** The telescope and its watcher, turned towards a point in scene pixels. */
@@ -284,6 +297,7 @@ const t = copyFor(Astro.params.lang);
     ctx.save();
     ctx.translate(-SLACK * peakPx, Math.round(top));
     ctx.scale(peakPx, peakPx);
+    drawTrees(sec);
     drawScope(x / peakPx + SLACK, y / peakPx);
     ctx.restore();
   }

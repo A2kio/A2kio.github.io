@@ -872,9 +872,10 @@ const t = copyFor(Astro.params.lang);
     const since = still.matches ? 1e4 : performance.now() - changedAt;
     const { merging, t, spread, turn, speed } = change(since);
     const { stars, lines } = shapes[merging ? leaving : figure];
+    const wide = document.body.dataset.sky === 'corvus' ? 1.45 : 1; // the envelope is wider than tall
     const place = (star: Constellation['stars'][number], angle: number) => {
       const [x, y, near] = orbit(star, angle + figureTurn + Math.sin(sec * 0.5) * 0.12, spread);
-      return [Math.round(cx + x * R), Math.round(cy + y * R), near];
+      return [Math.round(cx + x * R * wide), Math.round(cy + y * R), near];
     };
     const calm = merging ? Math.max(0, 1 - t * 3) : Math.max(0, t * 2 - 1); // text shows only while it holds still
     const here = pointer.x >= 0;
@@ -942,16 +943,23 @@ const t = copyFor(Astro.params.lang);
     if (merging) shapeLit *= 1 - glide(0.12);
     else shapeLit = doneFor > 0 ? Math.min(1, doneFor / (changes ? 3500 : 5000)) * 1.25 : 0;
     if (lines.length === stars.length && shapeLit > 0.01) {
-      const poly = lines.map(([a]) => spots[a]);
+      const corners = lines.map(([a]) => spots[a]);
+      const poly = corners;
+      // On Contact the filled square is an envelope: a flap from the top corners.
+      const envelope = document.body.dataset.sky === 'corvus' && corners.length === 4;
+      // The fill lights it up as it spreads, so the envelope appears together with the light.
+      const [tl, tr, br, bl] = corners;
+      const tip = envelope ? { x: (tl.x + tr.x + br.x + bl.x) / 4, y: tl.y + ((bl.y - tl.y + br.y - tr.y) / 2) * 0.55 } : tl;
+      const flap = [tl, tr, tip];
       const cell = px * 2;
-      const toEdge = (x: number, y: number) =>
-        Math.min(...poly.map((a, i) => {
-          const b = poly[(i + 1) % poly.length];
-          const dx = b.x - a.x, dy = b.y - a.y;
-          const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)));
-          return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
-        }));
-      const inside = (x: number, y: number) => {
+      type P = { x: number; y: number };
+      const toSegment = (x: number, y: number, a: P, b: P) => {
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+      };
+      const toEdge = (x: number, y: number) => Math.min(...poly.map((a, i) => toSegment(x, y, a, poly[(i + 1) % poly.length])));
+      const inside = (x: number, y: number, poly = corners) => {
         let ins = false;
         for (let i = 0, j = poly.length - 1; i < poly.length; j = i++)
           if (poly[i].y > y !== poly[j].y > y && x < ((poly[j].x - poly[i].x) * (y - poly[i].y)) / (poly[j].y - poly[i].y) + poly[i].x) ins = !ins;
@@ -978,8 +986,10 @@ const t = copyFor(Astro.params.lang);
         const front = fill < 1.25 ? Math.max(0, 1 - (fill - depth) * 5) : 0; // the advancing edge glows
         const wave = 0.5 + 0.5 * Math.sin(depth * 11 - sec * 2.2); // and then light keeps flowing in
         const spark = hash(x, y * 7 + flicker, 170) > 0.992;
-        ctx.globalAlpha = fade * (spark ? 0.8 : 0.08 + 0.17 * wave + 0.45 * front);
-        ctx.fillStyle = spark || front > 0.6 ? '#d8fffa' : bayer < 0.3 ? '#7ff0dc' : '#4fd6d2';
+        const fold = envelope && inside(x + cell / 2, y + cell / 2, flap) ? 0.12 : 0;
+        const crease = envelope && Math.min(toSegment(x + cell / 2, y + cell / 2, tl, tip), toSegment(x + cell / 2, y + cell / 2, tr, tip)) < cell * 0.75;
+        ctx.globalAlpha = fade * (spark || crease ? 0.8 : 0.08 + 0.17 * wave + 0.45 * front + fold);
+        ctx.fillStyle = spark || crease || front > 0.6 ? '#d8fffa' : bayer < 0.3 ? '#7ff0dc' : '#4fd6d2';
         ctx.fillRect(x, y, cell, cell);
       }
     }

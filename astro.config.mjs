@@ -10,6 +10,24 @@ const font = {
 
 // https://astro.build/config
 export default defineConfig({
+  // GitHub Pages deletes old files on every deploy, while browsers keep pages for 10 minutes.
+  // So styles go into the pages, and the other files keep their names.
+  build: { inlineStylesheets: 'always' },
+  vite: {
+    environments: {
+      client: {
+        build: {
+          rollupOptions: {
+            output: {
+              entryFileNames: '_astro/[name].js',
+              chunkFileNames: '_astro/[name].js',
+              assetFileNames: '_astro/[name][extname]',
+            },
+          },
+        },
+      },
+    },
+  },
   fonts: [
     { ...font, name: 'Geist', cssVariable: '--font-sans', weights: [400, 500] },
     { ...font, name: 'Unbounded', cssVariable: '--font-heading', weights: [500] },

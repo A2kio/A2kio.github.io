@@ -47,6 +47,12 @@ const en = {
       text: 'My own assistant that runs locally, built from the ground up. It understands speech, answers out loud, looks things up on the internet and can write code.',
     },
     {
+      title: 'AI lab',
+      year: 'Ongoing',
+      stack: 'Community lead, Smíchovská střední',
+      text: 'I lead the AI lab at my school, Smíchovská střední in Prague. It is a community of students who build projects with AI. The lab was developing its own AI and machine learning even before the GPT-3 boom.',
+    },
+    {
       title: 'AI from scratch',
       stack: 'Python, NumPy',
       text: 'An AI model written in plain Python and NumPy, without any frameworks. Building it taught me the math that AI stands on.',
@@ -114,6 +120,12 @@ const cs: typeof en = {
       year: 'Ve vývoji',
       stack: 'Rozpoznávání řeči, jazykové modely, hlasový výstup',
       text: 'Vlastní asistent, který běží lokálně a stavím ho od základu. Rozumí řeči, odpovídá hlasem, dohledává informace na internetu a umí psát kód.',
+    },
+    {
+      title: 'AI lab',
+      year: 'Současnost',
+      stack: 'Vedoucí komunity, Smíchovská střední',
+      text: 'Na své škole, Smíchovské střední v Praze, vedu AI lab. Je to komunita studentů, která tvoří projekty s pomocí AI. Lab vyvíjel vlastní AI a strojové učení už před boomem GPT-3.',
     },
     {
       title: 'Vlastní AI',

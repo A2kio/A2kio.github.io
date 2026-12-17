@@ -1,0 +1,18 @@
+---
+import Page from '../../layouts/Page.astro';
+import { copyFor, email, languages, links } from '../../site';
+
+export const getStaticPaths = languages;
+const t = copyFor(Astro.params.lang);
+---
+
+<Page title={t.menu.contact} description={t.contactMe} sky="corvus" sections={[['top', t.menu.intro], ['contact', t.menu.contact]]}>
+  <h1 slot="top">{t.menu.contact}</h1>
+  <section class="row compact" id="contact">
+    <h2>{t.getInTouch}</h2>
+    <ul class="inline">
+      <li><a href={`mailto:${email}`}>{email}</a></li>
+      {links.map((l) => <li><a href={l.href}>{l.label}</a></li>)}
+    </ul>
+  </section>
+</Page>

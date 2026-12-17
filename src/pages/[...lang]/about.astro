@@ -1,0 +1,35 @@
+---
+import Page from '../../layouts/Page.astro';
+import { copyFor, languages, phone } from '../../site';
+
+export const getStaticPaths = languages;
+const t = copyFor(Astro.params.lang);
+---
+
+<Page title={t.menu.about} description={t.aboutMe} sky="aries" sections={[['top', t.menu.intro], ['who', t.menu.who], ['tools', t.menu.tools], ['contact', t.menu.contact]]}>
+  <h1 slot="top">{t.menu.about}</h1>
+  <section class="row" id="who">
+    <h2>{t.whoIAm}</h2>
+    <div>
+      {t.bio.map((text) => <p>{text}</p>)}
+      <p>{t.crux}</p>
+    </div>
+  </section>
+  <section class="row" id="tools">
+    <h2>{t.workWith}</h2>
+    <ul>{t.skills.map((skill) => <li>{skill}</li>)}</ul>
+  </section>
+  <section class="row compact" id="contact">
+    <h2>{t.menu.contact}</h2>
+    <ul class="inline">
+      <li><a href={`tel:${phone.replaceAll(' ', '')}`}>{phone}</a></li>
+      <li>{t.facts[0].label} {t.facts[0].value}</li>
+    </ul>
+  </section>
+</Page>
+
+<style>
+  ul:not(.inline) {
+    padding-left: 1.2rem;
+  }
+</style>

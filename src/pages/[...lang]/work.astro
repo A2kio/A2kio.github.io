@@ -1,0 +1,13 @@
+---
+import Projects from '../../components/Projects.astro';
+import Page from '../../layouts/Page.astro';
+import { copyFor, languages } from '../../site';
+
+export const getStaticPaths = languages;
+const t = copyFor(Astro.params.lang);
+---
+
+<Page title={t.menu.work} description={t.workBy} sky="triangulum" sections={[['top', t.menu.intro], ...t.projects.map((p, i): [string, string] => [`project-${i + 1}`, p.title])]}>
+  <h1 slot="top">{t.menu.work}</h1>
+  <Projects />
+</Page>

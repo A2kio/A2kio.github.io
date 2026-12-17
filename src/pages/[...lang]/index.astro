@@ -1,0 +1,82 @@
+---
+import Page from '../../layouts/Page.astro';
+import { copyFor, email, languages, name } from '../../site';
+
+export const getStaticPaths = languages;
+const t = copyFor(Astro.params.lang);
+const [latest] = t.projects;
+const base = t.lang === 'cs' ? '/cs' : '';
+---
+
+<Page
+  description={t.role}
+  sky="crux"
+  sections={[['top', t.menu.intro], ['work', t.menu.work], ['about', t.menu.about], ['contact', t.menu.contact]]}
+>
+  <Fragment slot="top">
+    <h1>{name}</h1>
+    <p>{t.role}</p>
+    <dl>{t.facts.map((f) => <div><dt class="mono">{f.label}</dt><dd>{f.value}</dd></div>)}</dl>
+    <a class="cta mono" href={`${base}/work`}>{t.explore} <span aria-hidden="true">↗</span></a>
+  </Fragment>
+  <section class="row" id="work">
+    <h2>{t.latest}: {latest.title}</h2>
+    <div>
+      <p>{latest.text}</p>
+      <p><a href={`${base}/work`}>{t.allWork}</a></p>
+    </div>
+  </section>
+  <section class="row" id="about">
+    <h2>{t.menu.about}</h2>
+    <div>
+      <p>{t.bio[0]}</p>
+      <p><a href={`${base}/about`}>{t.moreAbout}</a></p>
+    </div>
+  </section>
+  <section class="row compact" id="contact">
+    <h2>{t.menu.contact}</h2>
+    <p><a href={`mailto:${email}`}>{email}</a></p>
+  </section>
+</Page>
+
+<style>
+  /* First name over last name, leaving the right side to the constellations. */
+  h1 {
+    width: min-content;
+  }
+  dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem 3rem;
+    margin-top: 2.5rem;
+  }
+  dt {
+    color: var(--steel);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  dd {
+    margin: 0.25rem 0 0;
+  }
+  .cta {
+    display: flex;
+    justify-content: space-between;
+    width: min(100%, 19rem);
+    /* Open sky between the introduction and the horizon. */
+    margin-block: 2.75rem 14svh;
+    padding-block: 0.75rem;
+    border-bottom: 1px solid currentColor;
+    color: #8fb4e8;
+    font-size: 1rem;
+    text-decoration: none;
+  }
+  /* The constellation sits here when there is no room beside the text. */
+  @media (max-width: 1099px) {
+    .cta {
+      margin-bottom: 24svh;
+    }
+  }
+  .cta:hover {
+    color: var(--mint);
+  }
+</style>

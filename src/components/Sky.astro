@@ -1,0 +1,1265 @@
+---
+import { copyFor } from '../site';
+
+const t = copyFor(Astro.params.lang);
+---
+
+<canvas id="sky" aria-hidden="true" transition:persist></canvas>
+<a href={t.lang === 'cs' ? '/cs/' : '/'} aria-label={t.menu.home} transition:persist="corner"><canvas id="stars"></canvas></a>
+
+<style>
+  #sky {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100lvh;
+    font-family: var(--font-mono);
+    pointer-events: none;
+  }
+  a {
+    position: fixed;
+    z-index: 3;
+    top: 1.25rem;
+    left: var(--edge);
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  #stars {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+
+<script>
+  import { constellations, figures, randomConstellation, type Constellation, type Sky } from '../constellations';
+  import handUrl from '../assets/hand.png?url';
+  import { copyFor } from '../site';
+  import { createNet, forward, makeData, SIZES, train } from '../net';
+
+  const BLACK = '#040507';
+  const DEEP = '#0e1c24';
+  const LETTERS = ['#eef8ff', '#9fd8ee', '#7ff0dc', '#c3b8f5', '#f3cfe4'];
+  const HAZE = ['#17354a', '#234d68', '#376b8b', '#5890b1', '#8fc0de'];
+  const RAMP = ' .·:-=+*#';
+  const NOISE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#@*+/=<>%&';
+  const WAVE_MS = 1700;
+  const SCROLL_STEP = 600; // px of scrolling between one corner constellation and the next
+
+  const canvas = document.querySelector<HTMLCanvasElement>('#sky')!;
+  const ctx = canvas.getContext('2d')!;
+  const corner = document.querySelector<HTMLCanvasElement>('#stars')!;
+  const sky = corner.getContext('2d')!;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+  // The torn edge is written out of the star names.
+  const text =
+    Object.values(constellations)
+      .flatMap((c) => c.stars.map((s) => s[0].toUpperCase()))
+      .join(' · ') + ' · ';
+
+  const hash = (x: number, y = 0, z = 0) => {
+    let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 2147483647);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const noise = (x: number, seed: number) => {
+    const i = Math.floor(x);
+    const f = x - i;
+    return hash(i, seed) + (hash(i + 1, seed) - hash(i, seed)) * f * f * (3 - 2 * f);
+  };
+  const pick = <T,>(list: ArrayLike<T>, n: number) => list[Math.floor(n * list.length)];
+
+  let S = 0; // side of the corner tile
+  let W = 0, H = 0, cw = 7, ch = 13, cols = 0, rows = 0;
+  let edge = new Int16Array(0);
+  let groundEnd = new Float32Array(0); // where the lower ground stops, per text column
+
+  // The night sky that fills the upper ground and ends at the horizon.
+  let skyH = 0;
+  const haze = document.createElement('canvas');
+
+  function resize() {
+    const dpr = Math.min(devicePixelRatio, 2);
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    cw = Math.max(7, Math.ceil(W / 220)); // caps the grid on very wide screens
+    ch = Math.round(cw * 1.8);
+    cols = Math.ceil(W / cw);
+    rows = Math.ceil(H / ch);
+    edge = new Int16Array(cols);
+    groundEnd = new Float32Array(cols);
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.font = `500 ${cw * 1.45}px ${getComputedStyle(canvas).fontFamily}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    S = corner.clientWidth;
+    corner.width = corner.height = S * dpr;
+    sky.scale(dpr, dpr);
+    sprites = { big: VARIANTS.map((v) => pixelStar(v, 10, 3, 2)), small: VARIANTS.map((v) => pixelStar(v, 8, 2, 1.4)) };
+  }
+
+  /** Sizes the sky and paints the part that never changes: the glow rising off the horizon. */
+  function composeSky() {
+    const box = horizon?.getBoundingClientRect();
+    const ground = box ? box.top + box.height / 2 + scrollY : H;
+    skyH = Math.min(ground, Math.max(W * 0.645, H * 0.85));
+    const glow = Math.ceil((skyH * 0.55) / ch);
+    const total = glow + 10; // runs on below the horizon, behind the torn edge
+    const dpr = Math.min(devicePixelRatio, 2);
+    haze.width = W * dpr;
+    haze.height = total * ch * dpr;
+    const c = haze.getContext('2d')!;
+    c.scale(dpr, dpr);
+    const g = c.createLinearGradient(0, 0, 0, total * ch);
+    g.addColorStop(0, 'rgba(18,48,68,0)');
+    g.addColorStop(1, 'rgba(30,76,104,.75)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, total * ch);
+    c.font = ctx.font;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (let row = 0; row < total; row++) {
+      const depth = Math.min(1, row / glow);
+      for (let col = 0; col < cols; col++) {
+        // Long flat noise reads as bands of cloud.
+        const cloud = noise(col * 0.03 + row * 0.15, 40 + (row >> 2)) * 0.6 + noise(col * 0.11, 80 + row) * 0.4;
+        const v = depth ** 1.5 * (0.45 + 0.75 * cloud) + (hash(col, row, 31) - 0.5) * 0.14;
+        if (v < 0.1) continue;
+        c.fillStyle = pick(HAZE, Math.min(0.99, v));
+        c.fillText(pick(RAMP, Math.min(0.99, v)), (col + 0.5) * cw, (row + 0.5) * ch);
+      }
+    }
+  }
+
+  // The end of the page: pixel mountains, painted once per size in layers that slide against each other,
+  // and someone at a telescope that follows the cursor.
+  const [dusk, far, mid, near] = Array.from({ length: 4 }, () => document.createElement('canvas'));
+  const SLACK = 8; // extra scene pixels on each side, for the sliding
+  let peakPx = 4, peakH = 0;
+  let post = 0; // where the telescope stands
+  let hill = (_x: number) => 0;
+  let aim = NaN, pan = 0;
+  // Far to near. Heights are shares of the scene, steps are pixels between summits.
+  const RANGES = [
+    { base: 0.8, rise: 0.36, step: 74, snow: 17, lit: '#376b8b', shade: '#234d68', cap: '#c9e4f2', capShade: '#7fa9c4' },
+    { base: 0.92, rise: 0.3, step: 52, snow: 5, lit: '#1c4259', shade: '#122c3d', cap: '#6f9db8', capShade: '#335f7a' },
+  ];
+  const DUSK = ['#071219', '#0b1d2a', '#122f42', '#1d455d'];
+  const WATCHER = ['.hh.', 'hhss', '.hss', '.jj.', 'jjjj', 'jjjj', 'jjj.', 'jjj.', '.pp.', '.pp.', '.pp.', '.pbb'];
+  const CLOTHES: Record<string, string> = { h: '#f3cfe4', s: '#eef8ff', j: '#c3b8f5', p: '#5890b1', b: '#9fd8ee' };
+
+  function composePeaks() {
+    const view = document.querySelector('[data-peaks]')!;
+    peakPx = W < 800 ? 3 : 4;
+    const w = Math.ceil(W / peakPx) + SLACK * 2;
+    const h = (peakH = Math.ceil(view.clientHeight / peakPx));
+    const contexts = [dusk, far, mid, near].map((el) => {
+      el.width = w;
+      el.height = h;
+      return el.getContext('2d')!;
+    });
+    let c = contexts[0];
+    const dot = (x: number, y: number, color: string, height = 1) => {
+      c.fillStyle = color;
+      c.fillRect(Math.round(x), Math.round(y), 1, height);
+    };
+    const dither = (x: number, y: number) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const glow = Math.floor(((y / h - 0.32) / 0.4) * DUSK.length + dither(x, y));
+        if (glow > 0) dot(x, y, DUSK[Math.min(glow, DUSK.length) - 1]);
+      }
+
+    RANGES.forEach((range, n) => {
+      c = contexts[n + 1];
+      for (let i = 0; i < w / range.step + 2; i++) {
+        const peakX = (i - 0.5 + (hash(i, n, 50) - 0.5) * 0.6) * range.step;
+        const peakY = h * (range.base - range.rise * (0.55 + 0.45 * hash(i, n, 51)));
+        const slope = 0.75 + 0.4 * hash(i, n, 52);
+        for (let x = 0; x < w; x++) {
+          const rough = (noise(x * 0.2, 53 + n) - 0.5) * 7 + (hash(x >> 1, n, 54) - 0.5) * 2;
+          for (let y = Math.round(peakY + Math.abs(x - peakX) * slope + rough); y < h; y++) {
+            const down = y - peakY;
+            // The crest wanders down from the summit and splits the light side from the dark one.
+            const lit = x < peakX + (noise(y * 0.16, 55 + n + i * 7) - 0.5) * 16 + down * 0.12;
+            const snow = down < range.snow + (noise(x * 0.35, 57 + n) - 0.5) * 16;
+            const mist = (y / h - range.base + 0.12) / (1.1 - range.base) > dither(x, y);
+            dot(x, y, mist ? DUSK[2 - n] : snow ? (lit ? range.cap : range.capShade) : lit ? range.lit : range.shade);
+          }
+        }
+      }
+    });
+
+    // The near hill is a silhouette, highest under the telescope.
+    c = contexts[3];
+    post = Math.round(w * (W < 800 ? 0.3 : 0.31));
+    hill = (x) =>
+      Math.round(h * 0.94 - h * 0.1 * Math.exp(-(((x - post) / 46) ** 2)) + (noise(x * 0.07, 59) - 0.5) * 8 * Math.min(1, Math.abs(x - post) / 40));
+    for (let x = 0; x < w; x++) {
+      dot(x, hill(x), BLACK, h);
+      if (Math.abs(x - post) < 34 || hash(x, 0, 63) > 0.16) continue;
+      const tall = 9 + Math.floor(hash(x, 0, 64) * 15);
+      for (let k = 0; k < tall; k++) {
+        const half = Math.floor((k / tall) * 3 + (k % 4) * 0.7);
+        for (let i = -half; i <= half; i++) dot(x + i, hill(x) - tall + k, BLACK, 2);
+      }
+    }
+
+    aim = NaN;
+  }
+
+  /** The telescope and its watcher, turned towards a point in scene pixels. */
+  function drawScope(toX: number, toY: number) {
+    const pivot = hill(post) - 15;
+    // Between 12 and 60 degrees up, so the eyepiece stays at eye level.
+    const up = Math.min(1.05, Math.max(0.2, Math.atan2(pivot - toY, Math.abs(toX - post))));
+    const goal = toX < post ? up - Math.PI : -up;
+    aim = Number.isNaN(aim) || still.matches ? goal : aim + (goal - aim) * 0.07;
+    const ax = Math.cos(aim), ay = Math.sin(aim);
+    const dot = (x: number, y: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    };
+    for (let k = 0; k <= 15; k++) for (const lean of [-0.45, 0, 0.45]) dot(post + lean * k, pivot + k, '#9dbdd0');
+    const side = ax < 0 ? -1 : 1;
+    for (let t = -11; t <= 19; t += 0.5) {
+      const half = t < -8 ? 0.5 : t < 4 ? 1.5 : t < 16 ? 2.5 : 3.5;
+      for (let d = -half; d <= half; d += 0.5)
+        dot(post + ax * t - ay * d * side, pivot + ay * t + ax * d * side, t >= 16 || (t >= 3 && t < 5) ? '#7ff0dc' : d < half * 0.3 ? '#eef8ff' : '#8fb0c6');
+    }
+    // Walks around the tripod as the tube swings over.
+    const at = Math.round(post - ax * 14);
+    WATCHER.forEach((line, y) =>
+      [...line].forEach((key, x) => key !== '.' && dot(at + side * (x - 1), hill(at) - WATCHER.length + y, CLOTHES[key])),
+    );
+  }
+
+  /** Dusk, stars and mountains. Every click sends a star falling. */
+  function drawPeaks(top: number, sec: number) {
+    const height = peakH * peakPx;
+    const overSky = pointer.x >= 0 && pointer.y > top;
+    pan += ((overSky ? pointer.x / W - 0.5 : 0) - pan) * 0.06;
+    // Scrolling moves the back slower than the front. It all falls into place at the end of the page.
+    const lead = remaining();
+    const layer = (el: HTMLCanvasElement, slide: number, lag: number, base?: string) => {
+      ctx.globalAlpha = 1;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(el, Math.round((-SLACK - pan * slide) * peakPx), Math.round(top - lead * lag), el.width * peakPx, height);
+      ctx.imageSmoothingEnabled = true;
+      if (!base) return;
+      ctx.fillStyle = base;
+      ctx.fillRect(0, Math.round(top - lead * lag) + height, W, Math.ceil(lead * lag));
+    };
+    layer(dusk, 0, 0.3);
+    const skyTop = top - lead * 0.35;
+    drawSpecks(skyTop, Math.max(0, top), Math.min(H, top + height * 0.7), sec);
+    const shown = still.matches ? 1 : Math.min(1, Math.max(0, ((H - top) / height - 0.3) / 0.6));
+    for (const g of footGroups) drawGroup(g, skyTop, height, shown, sec);
+
+    for (const w of waves) {
+      const age = (performance.now() - w.at) / 900;
+      if (age > 1 || w.y < top) continue;
+      const way = hash(w.at, 0, 93) < 0.5 ? -1 : 1;
+      for (let i = 0; i < 16; i++) {
+        const run = age * 90 - i;
+        if (run < 0) break;
+        ctx.globalAlpha = (1 - age) * (1 - i / 16);
+        ctx.fillStyle = i < 2 ? '#eef8ff' : '#7ff0dc';
+        ctx.fillRect(w.x + way * Math.round(run) * peakPx, w.y + Math.round(run * 0.5) * peakPx, peakPx, peakPx);
+      }
+    }
+
+    layer(far, 5, 0.22, DUSK[2]);
+    layer(mid, 10, 0.11, DUSK[1]);
+    layer(near, 0, 0);
+    // With no cursor it looks at the last tap, or else at the first constellation.
+    const look = overSky ? pointer : waves.findLast((w) => w.y > top);
+    const [g] = footGroups;
+    const [x, y] = look ? [look.x, look.y - top] : [g.x * (W - 48), g.y * height + skyTop - top];
+    ctx.save();
+    ctx.translate(-SLACK * peakPx, Math.round(top));
+    ctx.scale(peakPx, peakPx);
+    drawScope(x / peakPx + SLACK, y / peakPx);
+    ctx.restore();
+  }
+
+  // Star shapes. u and v are the distances from the center (0 to 1) across and down, d is the direct one.
+  // Each says where the star is solid, and how strong its glow is elsewhere.
+  type Variant = (u: number, v: number, d: number) => number;
+  const spikes = (u: number, v: number, width: number) =>
+    v <= width * (1 - u) ** 3 + 0.02 || u <= width * (1 - v) ** 3 + 0.02;
+  const VARIANTS: Variant[] = [
+    // Sparkle: square core, four long points.
+    (u, v, d) => (Math.max(u, v) <= 0.3 || spikes(u, v, 0.35) ? 1 : (1 - d / 0.78) * 0.95),
+    // Compass: four long points and four short diagonal ones.
+    (u, v, d) => (spikes(u, v, 0.3) || (Math.abs(u - v) < 0.08 && d < 0.8) ? 1 : (1 - d / 0.6) * 0.8),
+    // Diamond: hard-edged core, thin points, almost no glow.
+    (u, v, d) => (u + v <= 0.5 || spikes(u, v, 0.1) ? 1 : (1 - d / 0.55) * 0.4),
+    // Halo: small core inside a ring.
+    (u, v, d) => (d <= 0.28 || Math.abs(d - 0.72) < 0.07 ? 1 : d < 0.72 ? 0.12 : 0),
+    // Orb: round, all glow.
+    (_u, _v, d) => (d <= 0.3 ? 1 : (1 - d / 0.95) * 1.05),
+    // Cross flare: wide and flat, short above and below.
+    (u, v, d) => (v <= 0.16 * (1 - u) + 0.02 || (u <= 0.12 && v < 0.55) || d < 0.25 ? 1 : (1 - Math.hypot(u * 0.8, v * 1.5)) * 0.5),
+  ];
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+  /** Draws a star shape on a small grid, thinning its glow out into single dots. */
+  function pixelStar(variant: Variant, reach: number, cell: number, dot: number) {
+    const dpr = Math.min(devicePixelRatio, 2);
+    const el = document.createElement('canvas');
+    el.width = el.height = (reach * 2 + 1) * cell * dpr;
+    const c = el.getContext('2d')!;
+    c.scale(dpr, dpr);
+    c.fillStyle = '#f2faff';
+    for (let y = -reach; y <= reach; y++)
+      for (let x = -reach; x <= reach; x++) {
+        const u = Math.abs(x) / reach, v = Math.abs(y) / reach;
+        if (variant(u, v, Math.hypot(u, v)) > (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16)
+          c.fillRect((x + reach) * cell, (y + reach) * cell, dot, dot);
+      }
+    return { el, size: (reach * 2 + 1) * cell };
+  }
+  let sprites: Record<'big' | 'small', ReturnType<typeof pixelStar>[]>;
+
+  function stamp(kind: keyof typeof sprites, variant: number, x: number, y: number) {
+    const { el, size } = sprites[kind][variant % VARIANTS.length];
+    ctx.drawImage(el, x - size / 2, y - size / 2, size, size);
+  }
+
+  /** One layer of a crystal burst: shards with a bright facet, a shaded facet and a steel-blue tip. */
+  function shards(seed: number, count: number, min: number, max: number, halo: boolean) {
+    const el = document.createElement('canvas');
+    el.width = el.height = 96;
+    const c = el.getContext('2d')!;
+    const R = 48;
+    c.translate(R, R);
+    if (halo) {
+      const glow = c.createRadialGradient(0, 0, 0, 0, 0, R);
+      glow.addColorStop(0, 'rgba(150,228,238,.5)');
+      glow.addColorStop(0.66, 'rgba(120,212,226,.26)');
+      glow.addColorStop(1, 'rgba(110,205,222,0)');
+      c.fillStyle = glow;
+      c.fillRect(-R, -R, 96, 96);
+    }
+    for (let i = 0; i < count; i++) {
+      const len = R * (min + (max - min) * hash(i, seed, 1));
+      const half = R * (0.035 + 0.03 * hash(i, seed, 2));
+      const facets: [number, string][] = [
+        [-half, pick(['#ffffff', '#ffffff', '#f1edff', '#e6f7ff', '#ffeaf4'], hash(i, seed, 3))],
+        [half, pick(['#b9d6ea', '#a5cbe2', '#bfc3ea', '#a3dbe0'], hash(i, seed, 4))],
+      ];
+      c.save();
+      c.rotate(((i + hash(i, seed) * 1.4) / count) * Math.PI * 2);
+      for (const [side, color] of facets) {
+        const g = c.createLinearGradient(0, 0, len, 0);
+        g.addColorStop(0, '#a9d3e6');
+        g.addColorStop(0.22, color);
+        g.addColorStop(0.72, color);
+        g.addColorStop(1, '#5c93b8');
+        c.fillStyle = g;
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(len * 0.45, side);
+        c.lineTo(len, 0);
+        c.fill();
+      }
+      c.restore();
+    }
+    return el;
+  }
+  const layers = [shards(1, 26, 0.5, 0.8, true), shards(2, 18, 0.26, 0.6, false)];
+
+  // The lower ground is woven from rows of words. A hand holding a star shows through in brighter letters.
+  const words = () => {
+    const { projects, skills } = copyFor(document.documentElement.lang);
+    return [...projects.map((p) => p.title), ...skills].join(' · ').toUpperCase() + ' · ';
+  };
+  let WORDS = words();
+  const weave = document.createElement('canvas');
+  const thread = weave.getContext('2d')!;
+  let hand: ImageData | null = null; // red: how lit the hand is, green: the star and its glow
+  let lit = new Float32Array(0), starlit = new Float32Array(0); // per cell
+  let starCells: number[] = [];
+  let scrambled: { cell: number; until: number }[] = [];
+  const handImage = new Image();
+  handImage.onload = () => {
+    const c = Object.assign(document.createElement('canvas'), { width: handImage.width, height: handImage.height }).getContext('2d')!;
+    c.drawImage(handImage, 0, 0);
+    hand = c.getImageData(0, 0, handImage.width, handImage.height);
+    composeWeave();
+    redrawIfStill();
+  };
+  handImage.src = handUrl;
+
+  function stitch(cell: number, sec: number, letter?: string) {
+    const c = cell % cols, r = Math.floor(cell / cols);
+    const x = (c + 0.5) * cw, y = (r + 0.5) * ch;
+    const star = starlit[cell];
+    thread.clearRect(c * cw, r * ch, cw, ch);
+    // The star breathes, and its cells twinkle out of step.
+    const beat = star > 0.1 ? 0.82 + 0.18 * Math.sin(sec * 1.8 + hash(cell, 3) * 2.5) : 1;
+    // A tint behind the letters holds the shape together where the words have gaps.
+    if (lit[cell] + star > 0.02) {
+      thread.globalAlpha = Math.min(1, lit[cell] * 0.45 + star * 0.5 * beat);
+      thread.fillStyle = star > lit[cell] ? '#3f9fae' : '#376b8b';
+      thread.fillRect(c * cw, r * ch, cw, ch);
+    }
+    thread.globalAlpha = Math.min(1, 0.07 + lit[cell] * 0.75 + star * beat + (letter ? 0.12 : 0));
+    thread.fillStyle = star > 0.5 ? '#eef8ff' : star > lit[cell] ? '#7ff0dc' : '#9dc3d8';
+    thread.fillText(letter ?? WORDS[(c + r * 37) % WORDS.length], x, y);
+  }
+  function composeWeave() {
+    const dpr = Math.min(devicePixelRatio, 2);
+    weave.width = W * dpr;
+    weave.height = H * dpr;
+    thread.scale(dpr, dpr);
+    thread.font = ctx.font;
+    thread.textAlign = 'center';
+    thread.textBaseline = 'middle';
+    lit = new Float32Array(cols * rows);
+    starlit = new Float32Array(cols * rows);
+    starCells = [];
+    scrambled = [];
+    // The star sits in the gap between the headings and the text. With one column it is behind the text, so fainter.
+    const narrow = W < 800;
+    const tall = narrow ? Math.min(H * 0.8, W * 1.35) : Math.min(H * 0.96, W * 0.62);
+    const wide = hand ? (tall * hand.width) / hand.height : 0;
+    const left = (W - 48) * (narrow ? 0.5 : 0.42) - wide / 2, top = H - tall;
+    for (let cell = 0; cell < lit.length; cell++) {
+      const u = ((((cell % cols) + 0.5) * cw - left) / wide), v = ((Math.floor(cell / cols) + 0.5) * ch - top) / tall;
+      if (hand && u >= 0 && u < 1 && v >= 0 && v < 1) {
+        const at = (Math.floor(v * hand.height) * hand.width + Math.floor(u * hand.width)) * 4;
+        const strength = narrow ? 0.4 : 1;
+        lit[cell] = (hand.data[at] / 255) * strength;
+        starlit[cell] = (hand.data[at + 1] / 255) * strength;
+        if (starlit[cell] > 0.1) starCells.push(cell);
+      }
+      stitch(cell, 0);
+    }
+  }
+  function drawWeave(sec: number) {
+    if (Math.min(...edge) >= rows) return;
+    if (!still.matches) {
+      // Only what changes is drawn again: the star, and a few letters that slip and come back.
+      for (let i = Math.floor(sec * 60) % 3; i < starCells.length; i += 3) stitch(starCells[i], sec);
+      const now = performance.now();
+      for (const s of scrambled) if (s.until < now) stitch(s.cell, sec);
+      scrambled = scrambled.filter((s) => s.until >= now);
+      for (let i = 0; i < (lit.length / 2500) * (frameMs / 16.7); i++) {
+        const cell = Math.floor(Math.random() * lit.length);
+        stitch(cell, sec, pick(NOISE, Math.random()));
+        scrambled.push({ cell, until: now + 300 + Math.random() * 1400 });
+      }
+    }
+    ctx.save();
+    ctx.beginPath();
+    for (let c = 0; c < cols; c++) ctx.rect(c * cw, edge[c] * ch, cw, (rows - edge[c]) * ch);
+    ctx.clip();
+    ctx.globalAlpha = 1;
+    ctx.drawImage(weave, 0, 0, W, H);
+    // Plain color keeps the words apart from the busy horizon above and the footer's clouds below.
+    const veil = (from: number, to: number) => {
+      const fade = ctx.createLinearGradient(0, from, 0, to);
+      fade.addColorStop(0, DEEP);
+      fade.addColorStop(1, DEEP + '00');
+      ctx.fillStyle = fade;
+      const y = Math.min(from, to);
+      ctx.fillRect(0, y, W, Math.abs(to - from));
+    };
+    const start = edgeY + ch * 10;
+    ctx.fillStyle = DEEP;
+    ctx.fillRect(0, 0, W, Math.max(0, start));
+    veil(start, start + ch * 12);
+    const end = footer ? footer.getBoundingClientRect().top : Infinity;
+    if (end < H + 220) {
+      ctx.fillStyle = DEEP;
+      ctx.fillRect(0, end, W, Math.max(0, H - end));
+      veil(end, end - 220);
+    }
+    ctx.restore();
+  }
+
+  // How a constellation changes, here and in the big one: the old stars spin together, the new ones fly apart.
+  const IN_MS = 1500, OUT_MS = 500, REST_MS = 6000;
+  function change(since: number) {
+    const merging = since < IN_MS;
+    const t = merging ? since / IN_MS : Math.min(1, (since - IN_MS) / OUT_MS);
+    // Together: starts turning slowly, keeps gaining speed, and only falls inwards near the end.
+    // Apart: goes on at the speed it had, shoots out a little too far and settles.
+    const back = (v: number) => v * v * (2.7 * v - 1.7);
+    const spread = merging ? 1 - t ** 5 : 1 - back(1 - t);
+    const turn = (merging ? 2.5 * t ** 3 : -0.83 * (1 - t) ** 3) * Math.PI * 2;
+    return { merging, t, spread, turn, speed: merging ? t ** 2 : (1 - t) ** 2 };
+  }
+  // Connecting: the halves shoot out, strain just short of each other, snap together, and a surge runs back.
+  const STRAIN_MS = 560, MEET_MS = 840, SURGE_MS = 300;
+  const tearsAt = (i: number) => 800 + i * 110; // and while the old shape spins, they tear one by one
+  const meetsAt = (i: number) => IN_MS + OUT_MS - 100 + i * 280 + MEET_MS;
+  /**
+   * How far line i has got, in ms since the change began. 0 to 1: both stars reach out until the halves meet in the
+   * middle. 1 to 2: the flash from there runs back to them. `before` is how long the old shape had stood when it left.
+   */
+  function reachOf(i: number, since: number, before = 1e4): number {
+    const part = (start: number, length: number) => Math.min(1, Math.max(0, (since - start) / length));
+    if (since < IN_MS) {
+      const had = reachOf(i, IN_MS + before);
+      return since < tearsAt(i) ? had : Math.min(had, (1 - part(tearsAt(i), 260)) ** 3); // whips back
+    }
+    const meet = meetsAt(i);
+    const out = 1 - (1 - part(meet - MEET_MS, STRAIN_MS)) ** 3;
+    return out * 0.84 + part(meet - 90, 90) ** 2 * 0.16 + part(meet, SURGE_MS);
+  }
+  /** Turns a star around the upright axis, like on a globe seen slightly from above. Returns x, y and how near it looks. */
+  function orbit([, x, y]: Constellation['stars'][number], angle: number, spread: number) {
+    const depth = x * Math.sin(angle) * spread;
+    const near = 1 / (1 - depth * 0.35);
+    return [x * Math.cos(angle) * spread * near, (y * spread + depth * 0.35) * near, near];
+  }
+
+  // The corner: a simple shape per page, then random ones as you scroll. On the home page a click brings the next.
+  const signs = Object.values(figures);
+  let sign = 0;
+  let shape: Constellation = { stars: [], lines: [] };
+  let oldShape = shape;
+  let formedAt = 0, formedScroll = 0, shapeStoodFor = 0;
+
+  function form(next: Constellation) {
+    oldShape = shape;
+    shape = next;
+    shapeStoodFor = performance.now() - formedAt - IN_MS;
+    formedAt = performance.now() - (oldShape.stars.length ? 0 : IN_MS);
+    formedScroll = scrollY;
+  }
+
+  // The open sky: a few small random constellations, far apart, new on every visit.
+  type Group = Constellation & { x: number; y: number; size: number; variant: number };
+  let groups: Group[] = [];
+  let footGroups: Group[] = [];
+
+  function scatter() {
+    const narrow = W < 800;
+    // Beside the heading, which is on the left.
+    const places = narrow ? [[0.7, 0.34], [0.3, 0.58]] : [[0.4, 0.14], [0.62, 0.46], [0.86, 0.18]];
+    const jitter = () => (Math.random() - 0.5) * 0.08;
+    // Neighbors count up from the group's first variant, so no two in a constellation match.
+    const group = ([x, y]: number[], i: number): Group => ({
+      ...randomConstellation(3 + Math.floor(Math.random() * 2)),
+      x: x + jitter(),
+      y: y + jitter(),
+      size: (narrow ? 0.15 : 0.075) * (0.75 + Math.random() * 0.5),
+      variant: first + i * 4,
+    });
+    const first = Math.floor(Math.random() * VARIANTS.length);
+    // Home has the crystals instead, and Work the network.
+    groups = ['crux', 'triangulum'].includes(document.body.dataset.sky!) ? [] : places.map(group);
+    // The first is the one the telescope points at.
+    footGroups = (narrow ? [[0.72, 0.42]] : [[0.54, 0.36], [0.84, 0.32]]).map(group).map((g) => ({ ...g, size: g.size * 0.8 }));
+  }
+
+  let horizon: HTMLElement | null = null;
+  let footer: HTMLElement | null = null;
+  let edgeY = NaN;
+  let enteredAt = 0;
+  let settle = 0; // leftover distance when a new page puts the horizon elsewhere
+  let lastScroll = 0, rush = 0;
+  const pointer = { x: -1e4, y: -1e4 };
+  let waves: { x: number; y: number; at: number; onGround: boolean }[] = [];
+
+  /** How strongly the click waves and the pointer stir a point, 0 to 1. */
+  function stir(x: number, y: number) {
+    let v = 0.55 * (1 - Math.hypot(x - pointer.x, y - pointer.y) / 95);
+    for (const w of waves) {
+      if (!w.onGround) continue; // clicks on the night sky or the footer scene leave the words alone
+      const age = (performance.now() - w.at) / WAVE_MS;
+      const front = age * Math.max(W, H) * 1.1;
+      const behind = front - Math.hypot(x - w.x, y - w.y);
+      // Thin leading edge, long tail.
+      const ring = behind > 0 ? 1 - behind / 300 : 1 + behind / 70;
+      v = Math.max(v, ring * (1 - age * age));
+    }
+    return Math.max(0, v);
+  }
+
+  // Share of the way to a target to cover in this frame, the same per second at any frame rate.
+  let frameAt = 0, frameMs = 16;
+  const glide = (perFrame: number) => 1 - (1 - perFrame) ** (frameMs / 16.7);
+
+  function frame(t: number) {
+    frameMs = Math.min(100, Math.max(0, t - frameAt));
+    frameAt = t;
+    const sec = still.matches ? 0 : t / 1000;
+    if (!still.matches && performance.now() - formedAt > IN_MS + OUT_MS && Math.abs(scrollY - formedScroll) > SCROLL_STEP)
+      form(randomConstellation(3 + Math.floor(Math.random() * 2)));
+
+    // Horizon follows the page, so scrolling pulls the lower ground over the black.
+    const box = horizon?.getBoundingClientRect();
+    const target = box ? box.top + box.height / 2 : H * 0.6;
+    settle *= 0.9;
+    edgeY = target + (still.matches ? 0 : settle);
+    rush = still.matches ? 0 : Math.min(1, rush * 0.93 + Math.abs(scrollY - lastScroll) / 400);
+    lastScroll = scrollY;
+
+    const eRow = edgeY / ch;
+    const pc = pointer.x / cw;
+    const pr = pointer.y / ch;
+    const pull = Math.max(0, 1 - Math.abs(pr - eRow) / 9);
+    const amp = 1 + rush * 1.2;
+    for (let c = 0; c < cols; c++) {
+      let e = (noise(c * 0.035 + sec * 0.06, 1) - 0.5) * 4 * amp;
+      e += (noise(Math.floor(c / 4) * 0.8 + sec * 0.25, 2) - 0.5) * 3 * amp;
+      e += (pr - eRow - e) * pull * 0.6 * Math.exp(-(((c - pc) / 13) ** 2));
+      // Kept in range, but far enough off screen that the edge scrolls fully out of view.
+      edge[c] = Math.max(-20, Math.min(rows + 20, Math.round(eRow + e)));
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = BLACK;
+    ctx.fillRect(0, 0, W, H);
+    hit = null;
+    drawNight(sec);
+    document.body.style.cursor = overFigure(pointer.x, pointer.y) ? 'pointer' : '';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = DEEP;
+    for (let c = 0; c < cols; c++) ctx.fillRect(c * cw, edge[c] * ch, cw, (rows - edge[c]) * ch);
+    drawWeave(sec);
+    groundEnd.fill(H);
+    drawFooter(sec);
+    drawWaves(sec);
+    drawEdge(sec);
+
+    drawCorner(sec);
+
+    if (!still.matches) requestAnimationFrame(frame);
+  }
+
+  /** The upper ground: glow, twinkling stars, and constellations that draw themselves as you scroll in. */
+  function drawNight(sec: number) {
+    const top = edgeY - skyH;
+    if (edgeY < -10 * ch) return;
+    const glow = Math.ceil((skyH * 0.55) / ch) * ch;
+    ctx.globalAlpha = 1;
+    ctx.drawImage(haze, 0, edgeY - glow, W, glow + 10 * ch);
+
+    // The stars lag behind the page as it scrolls, the constellations a little less.
+    const lag = still.matches ? 0 : scrollY;
+    drawSpecks(top + lag * 0.4, 0, Math.min(H, edgeY - glow * 0.25), sec);
+
+    const scrolled = (H * 0.8 - top) / (H * 0.75);
+    const since = (performance.now() - enteredAt) / 1600;
+    const drawn = still.matches ? 1 : Math.min(1, Math.max(0, Math.min(scrolled, since)));
+    groups.forEach((g, n) => drawGroup(g, top + lag * 0.2, skyH, Math.min(1, Math.max(0, drawn * 2 - n / groups.length)), sec));
+    if (document.body.dataset.sky === 'crux') drawFigure(top + lag * 0.2, sec);
+    if (document.body.dataset.sky === 'triangulum') drawNet(top + lag * 0.2, sec);
+  }
+
+  // Each star on the home page is a ball of crystal needles, turned in 3D and drawn pixel by pixel.
+  const rgba = (hex: string, alpha = 255) => {
+    const n = parseInt(hex.slice(1), 16);
+    return ((alpha << 24) | ((n & 255) << 16) | (n & 0xff00) | (n >> 16)) >>> 0; // canvas byte order
+  };
+  const CRYSTAL = ['#24506e', '#4d86ad', '#8fc4e2', '#d3ecff', '#ffffff'].map((c) => rgba(c)); // dark to lit
+  const HALO = rgba('#5fd4dc', 80);
+
+  function burst(radius: number, tint: string, seed: number) {
+    const half = Math.ceil(radius * 1.6);
+    const side = half * 2 + 1;
+    const el = document.createElement('canvas');
+    el.width = el.height = side;
+    const c = el.getContext('2d')!;
+    const image = c.createImageData(side, side);
+    const count = Math.round(40 + radius * radius * 0.2);
+    return {
+      el, c, image, radius, half, side,
+      pixels: new Uint32Array(image.data.buffer),
+      depth: new Float32Array(side * side),
+      // Spread evenly over a sphere, each with its own length and a little variation in brightness.
+      needles: Array.from({ length: count }, (_, i) => {
+        const y = 1 - (2 * (i + 0.5)) / count;
+        const around = i * 2.39996 + seed;
+        const flat = Math.sqrt(1 - y * y);
+        return { x: Math.cos(around) * flat, y, z: Math.sin(around) * flat, long: 0.5 + 0.5 * hash(i, seed, 122), shine: hash(i, seed, 123) };
+      }),
+      tint: rgba(tint),
+    };
+  }
+
+  function drawBurst(b: ReturnType<typeof burst>, x: number, y: number, px: number, size: number, yaw: number, pitch: number) {
+    const { pixels, depth, half, side } = b;
+    const reach = b.radius * size;
+    for (let i = 0; i < pixels.length; i++) {
+      const u = (i % side) - half, v = Math.floor(i / side) - half;
+      const fade = 1 - Math.hypot(u, v) / (reach * 1.35);
+      pixels[i] = fade * 1.1 > (BAYER[(v & 3) * 4 + (u & 3)] + 0.5) / 16 ? HALO : 0;
+    }
+    depth.fill(-Infinity);
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    for (const n of b.needles) {
+      const nx = n.x * cy + n.z * sy;
+      const turned = n.z * cy - n.x * sy;
+      const ny = n.y * cp - turned * sp;
+      const nz = n.y * sp + turned * cp;
+      const light = (-nx * 0.5 - ny * 0.6 + nz * 0.62) * 0.5 + 0.5; // from the upper left, in front
+      const long = reach * n.long;
+      const steps = Math.ceil(long);
+      const wideX = Math.abs(ny) > Math.abs(nx) ? 1 : 0;
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const level = Math.floor(light * 3.6 + n.shine * 2 - (t < 0.4 ? 1 : 0) - (t > 0.85 ? 1 : 0));
+        const color = n.shine > 0.8 && level === 3 ? b.tint : CRYSTAL[Math.max(0, Math.min(4, level))];
+        // Thick at the foot, one pixel at the tip.
+        for (let w = 0; w <= (t < 0.55 && b.radius > 11 ? 1 : 0); w++) {
+          const column = Math.round(nx * long * t) + half + w * wideX;
+          const row = Math.round(ny * long * t) + half + w * (1 - wideX);
+          if (column < 0 || row < 0 || column >= side || row >= side) continue;
+          const at = row * side + column;
+          if (depth[at] > nz * t) continue;
+          depth[at] = nz * t;
+          pixels[at] = color;
+        }
+      }
+    }
+    b.c.putImageData(b.image, 0, 0);
+    ctx.drawImage(b.el, x - (half + 0.5) * px, y - (half + 0.5) * px, side * px, side * px);
+  }
+
+  // The home page's constellation. On a click the stars spin together into one, which flies apart as the next.
+  // On the Work page: a small neural network that really trains, as a constellation.
+  const PASS_MS = 1800; // one point travels forward, then its error travels back
+  let net = createNet(SIZES), data = makeData();
+  let epoch = 0, learnedAt = 0, waited = 0, netTurn = 0;
+  let shown = net.w.map((layer) => layer.map((row) => row.map(() => 0))); // the weights on screen glide after the real ones
+  const neurons = SIZES.map((n, l) => Array.from({ length: n }, (_, i) => burst(l === SIZES.length - 1 ? 13 : 10, pick(LETTERS, hash(i, l, 130)), l * 4 + i)));
+  const fires = SIZES.map((n) => Array<number>(n).fill(0)); // and so do the answers
+  function learn() {
+    if (learnedAt) {
+      if (performance.now() - learnedAt < 4000) return;
+      net = createNet(SIZES);
+      data = makeData();
+      epoch = learnedAt = 0;
+    }
+    if (train(net, data) < 0.04 || ++epoch >= 600) learnedAt = performance.now();
+  }
+  function drawNet(top: number, sec: number) {
+    const narrow = W < 800;
+    const cx = (W - 48) * (narrow ? 0.6 : 0.7), cy = top + skyH * (narrow ? 0.6 : 0.4);
+    const wide = narrow ? 105 : 190, tall = narrow ? 80 : 120, px = narrow ? 1.5 : 2;
+    if (cy < -tall * 2) return;
+    if (still.matches) {
+      while (!learnedAt) learn();
+      shown = net.w;
+    } else for (waited += frameMs; waited > 90; waited -= 90) learn(); // slow enough to watch
+
+    const lean = pointer.x >= 0 ? Math.max(-1, Math.min(1, (pointer.x - cx) / 500)) * 0.5 : 0;
+    netTurn += (lean - netTurn) * glide(0.05);
+    const spots = SIZES.map((n, l) =>
+      Array.from({ length: n }, (_, i) => {
+        // Nudged out of line, so it reads as a constellation and not as a diagram.
+        const nudge = (k: number) => (hash(i, l, k) - 0.5) * 0.3;
+        const at: Constellation['stars'][number] = ['', (l / (SIZES.length - 1)) * 2 - 1 + nudge(131), ((i - (n - 1) / 2) * 2) / (Math.max(...SIZES) - 1) + nudge(132)];
+        const [x, y, near] = orbit(at, netTurn + Math.sin(sec * 0.6) * 0.35, 1);
+        return [cx + x * wide, cy + y * tall, near];
+      }),
+    );
+
+    const now = still.matches ? 0 : performance.now();
+    const phase = (now % PASS_MS) / PASS_MS;
+    const back = !learnedAt && phase > 0.5;
+    const along = (learnedAt ? phase : (phase % 0.5) * 2) * net.w.length;
+    forward(net, data[(Math.floor(now / PASS_MS) * 7) % data.length].x).forEach((layer, l) =>
+      layer.forEach((a, i) => (fires[l][i] += (Math.abs(a) - fires[l][i]) * (still.matches ? 1 : glide(0.08)))),
+    );
+
+    // Weights as beams: color is the sign, brightness and glow the strength. The signal is a light running along them.
+    const head = back ? net.w.length - along : along;
+    shown.forEach((layer, l) =>
+      layer.forEach((row, j) =>
+        row.forEach((_, i) => {
+          if (!still.matches) row[i] += (net.w[l][j][i] - row[i]) * glide(0.06);
+          const [ax, ay] = spots[l][i], [bx, by] = spots[l + 1][j];
+          const strength = Math.min(1, Math.abs(row[i]) / 2.5);
+          const [core, glow] = row[i] > 0 ? ['#d8fffa', '#4fd6d2'] : ['#e6e0ff', '#9d8cf0'];
+          const lit = !still.matches && head > l - 0.2 && head < l + 1.2;
+          drawBeam(ax, ay, bx, by, px, 0.12 + 0.7 * strength ** 1.5,
+            { lightAt: lit ? head - l : -1, core, glow, wide: strength > 0.45 ? 1 : 0, spark: back ? '#ff9dbf' : '#ffffff' });
+        }),
+      ),
+    );
+    // Neurons as crystals. Each flares as the signal arrives, more the stronger it answers.
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 1;
+    spots
+      .flatMap((layer, l) => layer.map(([x, y, near], i) => ({ x, y, near, l, i })))
+      .sort((a, b) => a.near - b.near)
+      .forEach(({ x, y, near, l, i }) => {
+        const arrived = still.matches ? 0 : Math.exp(-(((head - l) * 3.5) ** 2));
+        const size = near * (0.75 + 0.25 * Math.min(1, fires[l][i]) + 0.3 * arrived);
+        drawBurst(neurons[l][i], x, y, px, size, sec * 0.35 + i + netTurn * 2, 0.2);
+      });
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  const shapes: Constellation[] = Object.values(constellations);
+  const crystals = [[23, '#9fd8ee'], [19, '#c3b8f5'], [20, '#f5c27a'], [16, '#f3cfe4']].map(([radius, tint], i) => ({
+    art: burst(radius as number, tint as string, i),
+    spin: i, yaw: 0, pitch: 0, flare: 0,
+  }));
+  let figure = 0, leaving = 0, changedAt = 0, stoodFor = 0, figureTurn = 0;
+  let hit: { x: number; y: number; r: number } | null = null; // where a click changes it, while on screen
+  const overFigure = (x: number, y: number) => !!hit && Math.hypot(x - hit.x, y - hit.y) < hit.r;
+
+  /** A glowing beam, stepped along the pixel grid: white core, mint sides, a thin dithered haze. */
+  function drawBeam(ax: number, ay: number, bx: number, by: number, px: number, strength: number,
+    // lightAt: where a light sits, 0 to 1. reach: see reachOf. strain: 0 to 1, how badly it shakes and frays.
+    { lightAt = -1, core = '#d8fffa', glow = '#4fd6d2', wide = 2, spark = '', reach = 2, strain = 0 } = {}) {
+    const beat = Math.floor(performance.now() / 40);
+    // Whole cells, so no pixel along the way is skipped.
+    [ax, ay, bx, by] = [ax, ay, bx, by].map((v) => Math.round(v / px));
+    const steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
+    const level = Math.abs(bx - ax) > Math.abs(by - ay);
+    for (let k = 0; k <= steps; k++) {
+      const x = Math.round(ax + ((bx - ax) * k) / steps), y = Math.round(ay + ((by - ay) * k) / steps);
+      const end = Math.min(k, steps - k) / steps; // distance to the nearer star
+      if (end > reach / 2) continue;
+      // Like an overstretched string: shakes most in the middle, and comes apart there first.
+      if (strain && hash(k, beat, 160) < strain * (end * 2) ** 2 * 0.75) continue;
+      const shake = strain ? Math.round(Math.sin(end * Math.PI) * Math.sin((k / steps) * 9 + beat * 2.3) * strain * 4) : 0;
+      const tip = reach < 2 ? Math.max(0, 1 - Math.abs(end - (reach < 1 ? reach : 2 - reach) / 2) * 12) : 0;
+      const light = Math.max(tip, 1 - Math.abs(lightAt - k / steps) * 7, 0);
+      for (let o = -wide; o <= wide; o++) {
+        if (Math.abs(o) >= 2 && (k + o) & 1) continue;
+        ctx.globalAlpha = Math.min(1, [0.85, 0.42, 0.18, 0.1, 0.05][Math.abs(o)] * strength + light * 0.45);
+        ctx.fillStyle = (light && spark) || (o ? glow : core);
+        ctx.fillRect((level ? x : x + o + shake) * px, (level ? y + o + shake : y) * px, px, px);
+      }
+    }
+  }
+
+  function nextFigure() {
+    if (performance.now() - changedAt < IN_MS + OUT_MS) return; // still changing
+    leaving = figure;
+    stoodFor = performance.now() - changedAt - IN_MS;
+    figure = (figure + 1) % shapes.length;
+    changedAt = performance.now();
+  }
+  function drawFigure(top: number, sec: number) {
+    const narrow = W < 1100; // no room beside the text, so it goes below
+    const R = narrow ? Math.min(W * 0.19, H * 0.095) : Math.min(W * 0.19, H * 0.27);
+    const cx = (W - 48) * (narrow ? 0.62 : 0.71);
+    const cy = narrow ? top + skyH * 0.68 : H * 0.51 - scrollY * (still.matches ? 1 : 0.8);
+    const px = narrow ? 1.5 : 3;
+    const scale = narrow ? 0.85 : Math.max(0.7, Math.min(1.15, R / 250));
+    if (cy < -R * 1.6) return; // scrolled away
+    hit = { x: cx, y: cy, r: R * 1.25 };
+
+    if (!still.matches && performance.now() - changedAt > IN_MS + OUT_MS + REST_MS) nextFigure();
+    const since = still.matches ? 1e4 : performance.now() - changedAt;
+    const { merging, t, spread, turn, speed } = change(since);
+    const { stars, lines } = shapes[merging ? leaving : figure];
+    const place = (star: Constellation['stars'][number], angle: number) => {
+      const [x, y, near] = orbit(star, angle + figureTurn + Math.sin(sec * 0.5) * 0.12, spread);
+      return [Math.round(cx + x * R), Math.round(cy + y * R), near];
+    };
+    const calm = merging ? Math.max(0, 1 - t * 3) : Math.max(0, t * 2 - 1); // text shows only while it holds still
+    const here = pointer.x >= 0;
+    // The whole figure leans a little toward the cursor.
+    if (!still.matches) figureTurn += ((here ? Math.max(-1, Math.min(1, (pointer.x - cx) / 600)) * 0.3 : 0) - figureTurn) * glide(0.04);
+    // While the old shape spins up, each beam holds on until it tears.
+    const strainOf = (i: number) => (merging && since < tearsAt(i) ? Math.max(0, (since - 150) / (tearsAt(i) - 150)) ** 1.5 : 0);
+    const tremble = strainOf(lines.length - 1) * px * 2.2;
+    const beat = Math.floor(since / 40);
+    const spots = stars.map((star, i) => {
+      const s = crystals[i];
+      const [x, y, near] = place(star, turn);
+      if (!still.matches) {
+        // Each turns to face the cursor, and spins up when it is close or on the move.
+        const close = Math.max(0, 1 - Math.hypot(pointer.x - x, pointer.y - y) / 130);
+        const face = (d: number) => (here ? Math.max(-1, Math.min(1, d / 420)) * 1.1 : 0);
+        s.yaw += (face(pointer.x - x) - s.yaw) * glide(0.06);
+        s.pitch += (face(y - pointer.y) - s.pitch) * glide(0.06);
+        s.flare += (Math.min(1, close * 1.4) - s.flare) * glide(0.08);
+        s.spin += (0.005 + 0.02 * s.flare + 0.35 * speed) * (frameMs / 16.7);
+      }
+      return { s, x: x + (hash(i, beat, 161) - 0.5) * tremble, y: y + (hash(i, beat, 162) - 0.5) * tremble, near, star };
+    });
+
+    // Light trails along the path each star has just come.
+    if (speed > 0.05)
+      for (const star of stars)
+        for (let k = 1; k <= 22; k++) {
+          const [x, y] = place(star, turn - k * 0.05 * speed);
+          const wide = px * Math.ceil((1 - k / 23) * 5);
+          ctx.globalAlpha = speed * (1 - k / 23) * 0.6;
+          ctx.fillStyle = k < 6 ? '#d8fffa' : '#4fd6d2';
+          ctx.fillRect(x - wide / 2, y - wide / 2, wide, wide);
+        }
+    const unit = px / 3; // sizes below are for the wide layout
+    const dot = (x: number, y: number, cells = 1) => ctx.fillRect(Math.round(x / px) * px, Math.round(y / px) * px, px * cells, px * cells);
+    const ring = (x: number, y: number, radius: number, p: number, color: string) => {
+      const r = radius * (1 - (1 - p) ** 3);
+      const count = Math.ceil((r * 2) / px);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = (1 - p) ** 1.5;
+      for (let k = 0; k < count; k++) dot(x + Math.cos((k / count) * Math.PI * 2) * r, y + Math.sin((k / count) * Math.PI * 2) * r);
+    };
+    // Thrown out of a point, falling a little.
+    const splinters = (x: number, y: number, seed: number, p: number, count: number) => {
+      for (let k = 0; k < count; k++) {
+        const angle = hash(k, seed, 150) * Math.PI * 2;
+        const far = (30 + 110 * hash(k, seed, 151)) * unit * (1 - (1 - p) ** 3);
+        ctx.fillStyle = pick(LETTERS, hash(k, seed, 152));
+        ctx.globalAlpha = (1 - p) ** 1.2;
+        dot(x + Math.cos(angle) * far, y + Math.sin(angle) * far + 26 * unit * p * p, hash(k, seed, 153) > 0.6 && p < 0.5 ? 2 : 1);
+      }
+    };
+    const flash = (x: number, y: number, size: number) => {
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = Math.min(1, size);
+      for (let k = Math.round(-15 * size); k <= 15 * size; k++) {
+        const thick = Math.abs(k) < 5 * size ? 3 : 1;
+        dot(x + k * px, y - ((thick - 1) / 2) * px, thick);
+        dot(x - ((thick - 1) / 2) * px, y + k * px, thick);
+      }
+    };
+    const kicks = stars.map(() => 0); // how hard each star was just hit by a surge
+    const kick = (ms: number) => (ms < 0 || ms > 600 ? 0 : ms < 60 ? ms / 60 : (1 - (ms - 60) / 540) ** 2);
+    lines.forEach(([a, b], i) => {
+      const from = spots[a], to = spots[b];
+      const reach = reachOf(i, since, stoodFor);
+      const tornFor = merging && reachOf(i, IN_MS + stoodFor) >= 1 ? since - tearsAt(i) : -1;
+      if (tornFor >= 0) {
+        const x = (from.x + to.x) / 2, y = (from.y + to.y) / 2;
+        if (tornFor < 500) splinters(x, y, i + 10, tornFor / 500, 18);
+        if (tornFor < 140) flash(x, y, 0.7 * (1 - tornFor / 140));
+        for (const star of [a, b]) kicks[star] = Math.max(kicks[star], 0.6 * kick(tornFor));
+      }
+      if (!reach) return;
+      const hitFor = since - meetsAt(i); // ms since the halves met
+      const blast = hitFor > 0 ? Math.max(0, 1 - hitFor / 500) : 0;
+      // Once joined, a soft light runs along now and then.
+      const lightAt = !still.matches && hitFor > SURGE_MS ? (((hitFor - SURGE_MS) * 0.00045) % 1.6) - 0.3 : -1;
+      const strength = 0.8 + 0.2 * Math.max(from.s.flare, to.s.flare) + blast;
+      drawBeam(from.x, from.y, to.x, to.y, px, strength, { lightAt, wide: blast > 0.4 ? 4 : blast ? 3 : 2, reach, strain: strainOf(i) });
+      for (const star of [a, b]) kicks[star] = Math.max(kicks[star], kick(hitFor - SURGE_MS + 60));
+
+      const mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
+      if (hitFor < 0 && reach > 0.6 && !merging) {
+        // Sparks jump the last gap, more and more of them.
+        const gap = 1 - reach;
+        ctx.fillStyle = '#eef8ff';
+        for (let k = 0; k < 4 + 10 * (1 + hitFor / MEET_MS); k++) {
+          const along = (hash(k, beat, 140) - 0.5) * gap, off = (hash(k, beat, 141) - 0.5) * 22 * unit;
+          ctx.globalAlpha = 0.4 + 0.6 * hash(k, beat, 142);
+          dot(mx + (to.x - from.x) * along + off, my + (to.y - from.y) * along + off * (hash(k, beat, 143) - 0.5));
+        }
+      } else if (hitFor >= 0 && hitFor < 700) {
+        const p = hitFor / 700;
+        ring(mx, my, 85 * unit, p, '#7ff0dc');
+        splinters(mx, my, i, p, 26);
+        if (hitFor < 240) flash(mx, my, 1 - hitFor / 240);
+      }
+    });
+    // All joined: the whole figure answers with one pulse.
+    const doneFor = since - meetsAt(lines.length - 1) - SURGE_MS - 80;
+    if (doneFor > 0 && doneFor < 1100) {
+      ring(cx, cy, R * 1.5, doneFor / 1100, '#4fd6d2');
+      ring(cx, cy, R * 1.35, doneFor / 1100, '#d8fffa');
+    }
+    kicks.forEach((k, i) => (kicks[i] = Math.max(k, 0.8 * kick(doneFor))));
+
+    const font = ctx.font;
+    ctx.font = font.replace(/[\d.]+px/, '12px');
+    ctx.imageSmoothingEnabled = false;
+    const lowest = stars.reduce((a, b) => (b[2] > a[2] ? b : a)); // of the shape at rest, so the text stays with one star
+    let under = [cx, 0];
+    // Far ones first, so the near ones pass in front.
+    [...spots].sort((a, b) => a.near - b.near).forEach(({ s, x, y, near, star }) => {
+      const [name, , height] = star;
+      const struck = kicks[stars.indexOf(star)];
+      const body = scale * near * (1 + 0.18 * s.flare + 0.35 * (1 - spread)); // the text keeps its distance from this
+      const size = body + scale * 0.3 * struck;
+      ctx.globalAlpha = 1;
+      drawBurst(s.art, x, y, px, size, s.spin + s.yaw, s.pitch);
+      const gap = s.art.radius * body * px * 1.2 + 18;
+      if (star === lowest) under = [x, y + gap];
+      if (narrow) return;
+      ctx.fillStyle = '#eef8ff';
+      ctx.globalAlpha = calm * (0.65 + 0.35 * s.flare);
+      // Stars halfway up have beams above and below, so their name goes on the left.
+      ctx.textAlign = Math.abs(height) < 0.1 ? 'right' : 'center';
+      if (ctx.textAlign === 'right') ctx.fillText(name.toUpperCase(), x - gap + 6, y);
+      else ctx.fillText(name.toUpperCase(), x, height < 0 ? y - gap : y + gap);
+    });
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#8a949b';
+    ctx.globalAlpha = calm;
+    ctx.fillText(copyFor(document.documentElement.lang).clickMe, under[0], under[1] + (narrow ? 0 : 18));
+    ctx.imageSmoothingEnabled = true;
+    ctx.font = font;
+    ctx.globalAlpha = 1;
+  }
+
+  /** Plain small stars between two heights, fixed to the page at `top` and nudged off the grid. */
+  function drawSpecks(top: number, start: number, end: number, sec: number) {
+    for (let r = Math.floor((start - top) / ch); top + r * ch < end; r++)
+      for (let c = 0; c < cols; c++) {
+        if (hash(c, r, 30) > 0.05) continue;
+        const kind = hash(c, r, 38);
+        const size = 0.8 + 1.2 * kind ** 5;
+        ctx.globalAlpha = 0.25 + 0.3 * kind + 0.25 * Math.sin(sec * (0.6 + kind) + kind * 90);
+        ctx.fillStyle = '#d8ecf7';
+        ctx.fillRect((c + hash(c, r, 33)) * cw, top + (r + hash(c, r, 34)) * ch, size, size);
+      }
+  }
+
+  /** One constellation, drawn star by star as `own` goes from 0 to 1. */
+  function drawGroup(g: Group, top: number, height: number, own: number, sec: number) {
+    const spot = ([, x, y]: Group['stars'][number]) => [(g.x + x * g.size) * (W - 48), top + g.y * height + y * g.size * W]; // 48px: the menu rail
+    const growth = (i: number) => Math.min(1, Math.max(0, own * g.lines.length - i));
+    ctx.strokeStyle = '#b9d3e2';
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    g.lines.forEach(([a, b], i) => {
+      const [ax, ay] = spot(g.stars[a]);
+      const [bx, by] = spot(g.stars[b]);
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(ax + (bx - ax) * growth(i), ay + (by - ay) * growth(i));
+    });
+    ctx.stroke();
+    g.stars.forEach((star, i) => {
+      // Each star lights up when its first line leaves or reaches it.
+      const line = g.lines.findIndex((l) => l.includes(i));
+      const lit = g.lines[line][0] === i ? Math.min(1, growth(line) * 6) : Math.max(0, growth(line) * 4 - 3);
+      ctx.globalAlpha = lit * (0.85 + 0.15 * Math.sin(sec * 1.6 + i * 2 + g.variant));
+      const [x, y] = spot(star);
+      stamp(i === 0 ? 'big' : 'small', g.variant + i, x, y);
+    });
+  }
+
+  /** How far the page still has to scroll, capped: the back of the footer scene trails by a share of it. */
+  const remaining = () =>
+    still.matches ? 0 : Math.min(700, Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY));
+
+  /** The ground ends in banks of cloud, and the footer's night begins below them. */
+  function drawFooter(sec: number) {
+    if (!footer) return;
+    const { top, bottom, height } = footer.getBoundingClientRect();
+    if (top > H) return;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = BLACK;
+    ctx.fillRect(0, top, W, Math.max(0, H - top));
+    if (bottom > -height) {
+      drawSpecks(bottom - remaining() * 0.35, Math.max(0, top), Math.min(H, bottom), sec);
+      ctx.globalAlpha = 1;
+      // 0 as it enters at the bottom of the screen, 1 as it reaches the top.
+      const passed = still.matches ? 0.5 : Math.min(1, Math.max(0, (H - top) / H));
+      drawClouds(top, height, passed, sec);
+    }
+    if (bottom < H) drawPeaks(bottom, sec);
+  }
+
+  // Back to front. Each bank slides its own way as the page scrolls; the rim is its lighter underside.
+  const BANKS = [
+    { color: '#1d455d', rim: '#376b8b', step: 120, slide: 420, drift: 5, sink: 0.5 },
+    { color: '#14303f', rim: '#234d68', step: 96, slide: -300, drift: -4, sink: 0.28 },
+    { color: DEEP, rim: '#1d3a4a', step: 76, slide: 180, drift: 3, sink: 0.06 },
+  ];
+  function drawClouds(top: number, height: number, passed: number, sec: number) {
+    BANKS.forEach(({ color, rim, step, slide, drift, sink }, n) => {
+      const shift = (passed - 0.5) * slide + sec * drift;
+      for (let x = 0; x < W; x += peakPx) {
+        // The lowest of the round puffs around this column.
+        const at = (x + shift) / step;
+        let low = 0;
+        for (let i = Math.floor(at) - 1; i <= Math.floor(at) + 2; i++) {
+          const radius = step * (0.6 + 0.35 * hash(i, n, 104));
+          const across = (at - i - 0.4 * hash(i, n, 105)) * step;
+          if (Math.abs(across) < radius) low = Math.max(low, Math.sqrt(radius ** 2 - across ** 2) + step * 0.4 * hash(i, n, 106));
+        }
+        const rest = height * sink * (0.4 + 0.6 * passed) + low;
+        // Swells towards the cursor and over click waves, the front bank most.
+        const swell = stir(x, top + rest) * (30 + n * 14);
+        const depth = Math.round((rest + swell) / peakPx) * peakPx;
+        if (n === BANKS.length - 1) {
+          const column = Math.floor(x / cw);
+          groundEnd[column] = Math.min(groundEnd[column], top + depth);
+        }
+        ctx.fillStyle = color;
+        ctx.fillRect(x, Math.floor(top) - 1, peakPx, depth + 1);
+        ctx.fillStyle = rim;
+        ctx.fillRect(x, Math.floor(top) + depth, peakPx, peakPx);
+      }
+    });
+  }
+
+  /** Only the lower ground answers: scrambled characters under the pointer and in each click wave. */
+  function drawWaves(sec: number) {
+    waves = waves.filter((w) => performance.now() - w.at < WAVE_MS);
+    if (!waves.length && pointer.x < 0) return;
+    const tick = Math.floor(sec * 12);
+    for (let c = 0; c < cols; c++)
+      for (let r = Math.max(0, edge[c]); r < rows && (r + 1) * ch < groundEnd[c]; r++) {
+        const v = stir((c + 0.5) * cw, (r + 0.5) * ch);
+        if (hash(c, r, 3) > v * 0.75) continue;
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = DEEP;
+        ctx.fillRect(c * cw, r * ch, cw, ch);
+        ctx.globalAlpha = Math.min(0.85, v);
+        ctx.fillStyle = pick(LETTERS, hash(c, r, 4));
+        ctx.fillText(pick(NOISE, hash(c, r, tick)), (c + 0.5) * cw, (r + 0.5) * ch);
+      }
+  }
+
+  /** Letters and blocks in the star colors, torn loose along the edge. */
+  function drawEdge(sec: number) {
+    const reach = 5 + rush * 3;
+    for (let c = 0; c < cols; c++) {
+      const e = edge[c];
+      for (let r = Math.max(0, Math.floor(e - reach)); r < Math.min(rows, e + reach); r++) {
+        const below = r >= e;
+        const near = 1 - Math.abs(r + 0.5 - e) / reach;
+        const tick = Math.floor(sec * 1.4 + hash(c, r) * 9);
+        const run = Math.floor((c + r * 5) / 3);
+        const color = pick(LETTERS, hash(run, r, 6));
+        const flip = hash(run, r, Math.floor(sec * 0.7 + hash(run, r, 5) * 9)) < (near - 0.62) * 0.7;
+        const bright = flip && hash(run, r, 7) < 0.45;
+        if (flip) {
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = bright ? color : below ? BLACK : DEEP;
+          ctx.fillRect(c * cw, r * ch, cw, ch);
+        }
+        if (hash(c, r, tick) > near * near * 0.75) continue;
+        ctx.globalAlpha = bright ? 1 : 0.15 + near * 0.75;
+        ctx.fillStyle = bright ? BLACK : color;
+        ctx.fillText(text[(c + r * 37) % text.length], (c + 0.5) * cw, (r + 0.5) * ch);
+      }
+    }
+  }
+
+  function drawCorner(sec: number) {
+    const since = still.matches ? 1e4 : performance.now() - formedAt;
+    const { merging, spread, turn, speed } = change(since);
+    const { stars, lines } = merging ? oldShape : shape;
+    const place = (star: Constellation['stars'][number], angle: number) => {
+      const [x, y, near] = orbit(star, angle, spread);
+      return [S / 2 + x * S * 0.32, S / 2 + y * S * 0.32, near];
+    };
+    sky.clearRect(0, 0, S, S);
+
+    sky.fillStyle = '#7ff0dc';
+    if (speed > 0.05)
+      for (const star of stars)
+        for (let k = 1; k <= 14; k++) {
+          const [x, y] = place(star, turn - k * 0.08 * speed);
+          sky.globalAlpha = speed * (1 - k / 15) * 0.7;
+          sky.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+        }
+
+    sky.globalAlpha = 0.8;
+    sky.strokeStyle = '#7ff0dc';
+    sky.lineWidth = 1;
+    sky.beginPath();
+    lines.forEach(([a, b], i) => {
+      const [ax, ay] = place(stars[a], turn);
+      const [bx, by] = place(stars[b], turn);
+      const half = Math.min(1, reachOf(i, since, shapeStoodFor)) / 2;
+      sky.moveTo(ax, ay);
+      sky.lineTo(ax + (bx - ax) * half, ay + (by - ay) * half);
+      sky.moveTo(bx, by);
+      sky.lineTo(bx + (ax - bx) * half, by + (ay - by) * half);
+    });
+    sky.stroke();
+
+    sky.globalAlpha = 1;
+    stars.forEach((star, i) => {
+      const [x, y, near] = place(star, turn);
+      const d = S * 0.4 * near;
+      // Two layers of shards turning against each other make the facets glint.
+      layers.forEach((img, k) => {
+        sky.save();
+        sky.translate(x, y);
+        sky.rotate((k ? -1 : 1) * sec * 0.6 + i);
+        sky.drawImage(img, -d / 2, -d / 2, d, d);
+        sky.restore();
+      });
+    });
+  }
+
+  const redrawIfStill = () => still.matches && requestAnimationFrame(frame);
+
+  addEventListener('pointermove', (e) => {
+    if (still.matches) return;
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+  });
+  // A touch that turns into a scroll ends in pointercancel, so only clicks and taps land here.
+  addEventListener('pointerup', (e) => {
+    const control = (e.target as Element).closest?.('a, button, header, nav');
+    if (overFigure(e.clientX, e.clientY) && !(e.target as Element).closest?.('a, button')) {
+      nextFigure();
+      redrawIfStill();
+    }
+    if (still.matches) return;
+    const column = Math.floor(e.clientX / cw);
+    const onGround = !control && e.clientY >= edge[column] * ch && e.clientY < groundEnd[column];
+    waves = [...waves.slice(-3), { x: e.clientX, y: e.clientY, at: performance.now(), onGround }];
+    if (e.pointerType !== 'mouse') pointer.x = pointer.y = -1e4;
+  });
+  corner.parentElement!.addEventListener('click', (e) => {
+    if (document.body.dataset.sky !== 'crux' || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    scrollTo({ top: 0, behavior: 'instant' });
+    if (performance.now() - formedAt < IN_MS + OUT_MS) return;
+    sign = (sign + 1) % signs.length;
+    form(signs[sign]);
+    redrawIfStill();
+  });
+  document.documentElement.addEventListener('pointerleave', () => (pointer.x = pointer.y = -1e4));
+  addEventListener('scroll', redrawIfStill, { passive: true });
+  still.addEventListener('change', () => requestAnimationFrame(frame));
+
+  function enter() {
+    horizon = document.querySelector('[data-horizon]');
+    footer = document.querySelector('[data-dissolve]');
+    const name = document.body.dataset.sky as Sky;
+    if (WORDS !== words()) {
+      WORDS = words();
+      composeWeave();
+    }
+    // The corner survives page changes, so its link has to follow the language.
+    const { lang, menu } = copyFor(document.documentElement.lang);
+    const homeLink = corner.parentElement as HTMLAnchorElement;
+    homeLink.href = lang === 'cs' ? '/cs/' : '/';
+    homeLink.ariaLabel = menu.home;
+    form(name === 'crux' ? signs[sign] : constellations[name]); // on the home page the big one is already Crux
+    scatter();
+    enteredAt = performance.now();
+    changedAt = enteredAt - IN_MS; // straight to flying apart
+    composeSky();
+    composePeaks();
+    lastScroll = scrollY;
+    const box = horizon?.getBoundingClientRect();
+    if (box && !Number.isNaN(edgeY)) settle = edgeY - (box.top + box.height / 2);
+    redrawIfStill();
+  }
+
+  await document.fonts.load(`500 12px ${getComputedStyle(canvas).fontFamily}`).catch(() => {});
+  resize();
+  composeWeave();
+  new ResizeObserver(() => {
+    resize();
+    composeWeave();
+    composeSky();
+    composePeaks();
+    redrawIfStill();
+  }).observe(canvas);
+  enter();
+  document.addEventListener('astro:after-swap', enter);
+  requestAnimationFrame(frame);
+</script>

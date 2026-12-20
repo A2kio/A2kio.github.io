@@ -52,7 +52,7 @@ const en = {
     'Stay hungry, stay foolish',
     'Whoever wants to finds a way, whoever does not finds an excuse',
   ],
-  skills: ['Python', 'C#', 'C++', 'JavaScript', 'Bash', 'SQL', 'HTML', 'CSS', 'PyTorch', 'TensorFlow', 'NumPy', 'Pandas', 'faster-whisper', 'Piper', 'Git', '.NET', 'Blender', 'Unity', 'Team lead'],
+  skills: ['Python', 'C#', 'C++', 'JavaScript', 'Bash', 'SQL', 'HTML', 'CSS', 'PyTorch', 'TensorFlow', 'NumPy', 'Pandas', 'faster-whisper', 'Piper', 'Git', '.NET', 'Blender', 'Unity'],
   projects: [
     {
       title: 'Voice assistant',
@@ -137,7 +137,7 @@ const cs: typeof en = {
     'Zůstaň hladový, zůstaň pošetilý',
     'Kdo chce, hledá způsob, kdo nechce, hledá důvod',
   ],
-  skills: ['Python', 'C#', 'C++', 'JavaScript', 'Bash', 'SQL', 'HTML', 'CSS', 'PyTorch', 'TensorFlow', 'NumPy', 'Pandas', 'faster-whisper', 'Piper', 'Git', '.NET', 'Blender', 'Unity', 'Vedení týmu'],
+  skills: ['Python', 'C#', 'C++', 'JavaScript', 'Bash', 'SQL', 'HTML', 'CSS', 'PyTorch', 'TensorFlow', 'NumPy', 'Pandas', 'faster-whisper', 'Piper', 'Git', '.NET', 'Blender', 'Unity'],
   projects: [
     {
       title: 'Hlasový asistent',

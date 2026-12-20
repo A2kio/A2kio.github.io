@@ -10,6 +10,7 @@ const font = {
 
 // https://astro.build/config
 export default defineConfig({
+  site: 'https://cross.is-a.dev',
   // GitHub Pages deletes old files on every deploy, while browsers keep pages for 10 minutes.
   // So styles go into the pages, and the other files keep their names.
   build: { inlineStylesheets: 'always' },

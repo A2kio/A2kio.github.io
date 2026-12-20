@@ -26,6 +26,17 @@ const pages = [
   ['/contact', contact],
 ];
 const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|$)/, '') || '/';
+// Pages build as folders, so each lives at a path ending in a slash.
+const slash = here === '/' ? '/' : `${here}/`;
+const url = (prefix: string) => new URL(prefix + slash, Astro.site).href;
+const person = {
+  '@context': 'https://schema.org',
+  '@type': 'Person',
+  name,
+  alternateName: 'Frederik Krizek',
+  url: Astro.site?.href,
+  sameAs: [...links.map((link) => link.href), instagram.href],
+};
 ---
 
 <!doctype html>
@@ -34,8 +45,14 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
+    <meta name="google-site-verification" content="zW6VS7-BD06nWcerqNlJaDRbiu2MVeF9LwJv05i0rOc" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title ? `${title} | ${name}` : name}</title>
+    <link rel="canonical" href={url(base)} />
+    <link rel="alternate" hreflang="en" href={url('')} />
+    <link rel="alternate" hreflang="cs" href={url('/cs')} />
+    <link rel="alternate" hreflang="x-default" href={url('')} />
+    <script type="application/ld+json" set:html={JSON.stringify(person)} />
     <Font cssVariable="--font-sans" preload />
     <Font cssVariable="--font-heading" preload />
     <Font cssVariable="--font-mono" preload />

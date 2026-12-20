@@ -1,0 +1,6 @@
+---
+/** A label in the menus' pixel font. Silkscreen has no čďěňřťů, so those come from VT323. */
+const { text } = Astro.props as { text: string };
+---
+
+<span>{text.split(/([čďěňřťů])/i).map((part, i) => (i % 2 ? <span class="glyph">{part}</span> : part))}</span>

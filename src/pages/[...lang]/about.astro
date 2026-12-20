@@ -1,6 +1,7 @@
 ---
+import Pixel from '../../components/Pixel.astro';
 import Page from '../../layouts/Page.astro';
-import { copyFor, languages, phone } from '../../site';
+import { coordinates, copyFor, languages, phone } from '../../site';
 
 export const getStaticPaths = languages;
 const t = copyFor(Astro.params.lang);
@@ -11,25 +12,349 @@ const t = copyFor(Astro.params.lang);
   <section class="row" id="who">
     <h2>{t.whoIAm}</h2>
     <div>
-      {t.bio.map((text) => <p>{text}</p>)}
-      <p>{t.crux}</p>
+      <p>{t.bio[0]} {t.bio[1]}</p>
+      <ul class="stars">{t.bio.slice(2, 4).map((text) => <li>{text}</li>)}</ul>
+      <p>{t.bio[4]}</p>
+      <details class="nix">
+        <summary aria-label="?"></summary>
+        <canvas class="snow" width="96" height="96" aria-hidden="true"></canvas>
+        <p>{t.nix}</p>
+      </details>
     </div>
   </section>
   <section class="row" id="tools">
     <h2>{t.workWith}</h2>
-    <ul>{t.skills.map((skill) => <li>{skill}</li>)}</ul>
+    <div class="energy">
+      <canvas aria-hidden="true"></canvas>
+      <ul class="chips">{t.skills.map((skill) => <li><Pixel text={skill} /></li>)}</ul>
+    </div>
   </section>
   <section class="row compact" id="contact">
     <h2>{t.menu.contact}</h2>
     <ul class="inline">
       <li><a href={`tel:${phone.replaceAll(' ', '')}`}>{phone}</a></li>
-      <li>{t.facts[0].label}<br />{t.facts[0].value}</li>
+      <li>{t.facts[0].value}<br />{coordinates}</li>
     </ul>
   </section>
 </Page>
 
+<script>
+  // The energy: warped noise, its ridges drawn as filaments, fading out to an oval's edge.
+  const SCALE = 4; // CSS pixels a canvas pixel
+  const FPS = 20; // enough for something this slow, and light on the CPU
+  const hash = (x: number, y: number) => {
+    const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  function noise(x: number, y: number) {
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  const fbm = (x: number, y: number) => noise(x, y) * 0.5 + noise(x * 2.1, y * 2.1) * 0.3 + noise(x * 4.3, y * 4.3) * 0.2;
+  // The site's colors: the deep ground, steel, mint, ice. Lavender is mixed in where the field swirls the other way.
+  const RAMP = [[14, 28, 36], [40, 72, 92], [157, 189, 208], [127, 240, 220], [238, 248, 255]];
+  const LAVENDER = [195, 184, 245];
+  function color(t: number): number[] {
+    const f = Math.min(0.999, Math.max(0, t)) * (RAMP.length - 1), i = Math.floor(f), k = f - i;
+    return RAMP[i].map((c, j) => c + (RAMP[i + 1][j] - c) * k);
+  }
+
+  function start() {
+    const canvas = document.querySelector<HTMLCanvasElement>('.energy canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d')!;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let image: ImageData, visible = false, last = 0, frame = 0;
+    const size = () => {
+      canvas.width = Math.ceil(canvas.clientWidth / SCALE);
+      canvas.height = Math.ceil(canvas.clientHeight / SCALE);
+      image = ctx.createImageData(canvas.width, canvas.height);
+    };
+    function draw(sec: number) {
+      const { width: w, height: h, data } = image;
+      const zoom = 5 / w; // the same number of swirls whatever the width
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const px = x * zoom, py = y * zoom;
+          const qx = fbm(px + sec * 0.3, py - sec * 0.1), qy = fbm(px + 5.2 - sec * 0.12, py + 1.3 - sec * 0.25);
+          const n = fbm(px + 3 * qx + sec * 0.15, py + 3 * qy);
+          const ridge = 1 - Math.abs(2 * n - 1); // filaments where the noise crosses its middle
+          const dx = (x / w - 0.5) * 2, dy = (y / h - 0.5) * 2;
+          const fade = Math.max(0, 1 - Math.pow(dx * dx + dy * dy, 0.8));
+          const t = (Math.pow(ridge, 4) * 0.9 + qx * 0.3) * fade;
+          const mix = Math.max(0, qy - 0.5) * 1.6; // how much lavender
+          const [r, g, b] = color(t).map((c, j) => c + (LAVENDER[j] - c) * mix * Math.min(1, t * 2));
+          const o = (y * w + x) * 4;
+          data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = Math.min(200, t * 300);
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+    }
+    function tick(now: number) {
+      if (!canvas!.isConnected) return;
+      if (visible) frame = requestAnimationFrame(tick);
+      if (now - last < 1000 / FPS) return;
+      last = now;
+      draw(now / 1000);
+    }
+    new ResizeObserver(() => { size(); draw(performance.now() / 1000); }).observe(canvas);
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && !still;
+      cancelAnimationFrame(frame);
+      if (visible) frame = requestAnimationFrame(tick);
+    }).observe(canvas);
+  }
+  document.addEventListener('astro:page-load', start);
+
+  // The NixOS snowflake as a star: six lambdas round a hexagonal hole, glowing, with sparks circling it.
+  // Each long stroke runs along a side of the hole and on past its corner, the short leg branching outward.
+  function snowflake(ctx: CanvasRenderingContext2D, n: number, sec: number) {
+    const c = n / 2, r = n * 0.085, w = r * 0.62;
+    const turn = Math.PI / 6; // held still, arms straight up and down: turning, the pixels made the arms uneven
+    ctx.clearRect(0, 0, n, n);
+    // A dark halo, so it reads over whatever is behind.
+    const halo = ctx.createRadialGradient(c, c, 0, c, c, c);
+    halo.addColorStop(0.25, 'rgb(4 5 7 / 0.92)');
+    halo.addColorStop(1, 'rgb(4 5 7 / 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, n, n);
+    // Four short rays outside the flake, on the diagonals, pulsing.
+    const ray = n * (0.3 - 0.03 * Math.sin(sec * 2.6));
+    ctx.fillStyle = 'rgb(126 186 228 / 0.6)';
+    for (let k = 0; k < 4; k++) {
+      const a = Math.PI / 4 + (k * Math.PI) / 2;
+      for (let d = r * 3.5; d < ray; d++) ctx.fillRect(Math.round(c + Math.cos(a) * d), Math.round(c + Math.sin(a) * d), 1, 1);
+    }
+    // Six lambdas round a hexagonal hole: each long stroke runs along a side of the hole and on past its corner,
+    // the short leg branching outward. Drawn twice, the second time thinner and lighter, for the logo's bevel.
+    for (const [width, dark, light] of [[w, '#5277c3', '#7ebae4'], [w * 0.4, '#6f93d6', '#a8d3f0']] as const) {
+      ctx.lineWidth = width;
+      for (let k = 0; k < 6; k++) {
+        const a0 = turn + (k * Math.PI) / 3, a1 = a0 + Math.PI / 3;
+        const x0 = c + r * Math.cos(a0), y0 = c + r * Math.sin(a0);
+        const ux = Math.cos(a1) - Math.cos(a0), uy = Math.sin(a1) - Math.sin(a0); // along the side, length 1
+        const bx = x0 + ux * r * 1.8, by = y0 + uy * r * 1.8;
+        ctx.strokeStyle = k % 2 ? light : dark;
+        ctx.beginPath();
+        ctx.moveTo(x0 - ux * w * 0.5, y0 - uy * w * 0.5);
+        ctx.lineTo(x0 + ux * r * 2.7, y0 + uy * r * 2.7);
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + Math.cos(a1) * r * 1.05, by + Math.sin(a1) * r * 1.05);
+        ctx.stroke();
+      }
+    }
+    // Small stars orbiting the other way, each twinkling.
+    for (let k = 0; k < 7; k++) {
+      const a = -sec * 0.5 + (k * Math.PI * 2) / 7, d = n * (0.36 + 0.05 * Math.sin(k * 2.3));
+      const x = Math.round(c + Math.cos(a) * d), y = Math.round(c + Math.sin(a) * d);
+      const lit = 0.5 + 0.5 * Math.sin(sec * 4 + k * 1.7);
+      ctx.fillStyle = k % 2 ? `rgb(127 240 220 / ${lit})` : `rgb(195 184 245 / ${lit})`;
+      ctx.fillRect(x, y, 1, 1);
+      if (lit > 0.7) ctx.fillRect(x - 1, y, 3, 1), ctx.fillRect(x, y - 1, 1, 3);
+    }
+  }
+  function secret() {
+    const nix = document.querySelector<HTMLDetailsElement>('.nix');
+    const canvas = nix?.querySelector<HTMLCanvasElement>('.snow');
+    if (!nix || !canvas) return;
+    const ctx = canvas.getContext('2d')!;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      snowflake(ctx, canvas.width, (now - t0) / 1000);
+      if (nix.open && !still && canvas.isConnected) requestAnimationFrame(tick);
+    };
+    // One click shows it; it goes by itself 2s later. Clicking while it shows starts the 2s again.
+    let fade = 0, close = 0;
+    const later = () => {
+      clearTimeout(fade);
+      clearTimeout(close);
+      nix.classList.remove('going');
+      fade = window.setTimeout(() => nix.classList.add('going'), 1700);
+      close = window.setTimeout(() => ((nix.open = false), nix.classList.remove('going')), 2000);
+    };
+    nix.querySelector('summary')!.addEventListener('click', (e) => {
+      if (nix.open) e.preventDefault();
+      later();
+    });
+    nix.addEventListener('toggle', () => nix.open && requestAnimationFrame(tick));
+  }
+  document.addEventListener('astro:page-load', secret);
+</script>
+
 <style>
-  ul:not(.inline) {
-    padding-left: 1.2rem;
+  /* Skills as stars on a chart: pixel chips with stepped corners (2px a pixel, a nine-slice),
+     each with its own twinkling star, joined to the next by a dotted line. */
+  .chips {
+    --frame: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='7' height='7' shape-rendering='crispEdges'><path fill='%23081019' d='M2 1h3v1h1v3H5v1H2V5H1V2h1z'/><path fill='%239dbdd0' d='M2 0h3v1H2zM1 1h1v1H1zM5 1h1v1H5zM1 5h1v1H1zM5 5h1v1H5zM0 2h1v3H0zM6 2h1v3H6zM2 6h3v1H2z'/></svg>");
+    --lit: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='7' height='7' shape-rendering='crispEdges'><path fill='%230b2224' d='M2 1h3v1h1v3H5v1H2V5H1V2h1z'/><path fill='%237ff0dc' d='M2 0h3v1H2zM1 1h1v1H1zM5 1h1v1H5zM1 5h1v1H1zM5 5h1v1H5zM0 2h1v3H0zM6 2h1v3H6zM2 6h3v1H2z'/></svg>");
+    --gap: 1.1rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    gap: 0.9rem var(--gap);
+    padding: 0;
+    border: 0;
+    background: none;
+    list-style: none;
+  }
+  .chips li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.45rem 0.6rem 0.35rem 0.4rem;
+    border: 6px solid;
+    border-image: var(--frame) 3 fill / 6px stretch;
+    color: var(--ice);
+    font: 400 14px/1 var(--font-pixel);
+    -webkit-font-smoothing: none;
+    transition: filter 0.2s;
+  }
+  /* The star, 2px a pixel. */
+  .chips li::before {
+    content: '';
+    flex: none;
+    width: 10px;
+    height: 10px;
+    background: var(--mint);
+    mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 5' shape-rendering='crispEdges'><path d='M2 0h1v5H2zM0 2h5v1H0z'/></svg>");
+    animation: twinkle 2.6s steps(1) infinite;
+  }
+  .chips li:nth-child(even)::before {
+    background: var(--lavender);
+  }
+  .chips li:nth-child(3n)::before { animation-delay: -0.9s; animation-duration: 3.1s; }
+  .chips li:nth-child(3n + 1)::before { animation-delay: -1.7s; }
+  .chips li:nth-child(4n)::before { animation-duration: 2.2s; }
+  /* The line to the next star. */
+  .chips li:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    left: calc(100% + 6px);
+    top: 50%;
+    width: var(--gap);
+    border-top: 2px dotted rgb(157 189 208 / 0.5);
+  }
+  .chips li:hover {
+    border-image-source: var(--lit);
+    color: var(--mint);
+    filter: drop-shadow(0 0 6px rgb(127 240 220 / 0.55));
+  }
+  .chips li:hover::before {
+    background: var(--ice);
+    animation: none;
+  }
+  /* A secret: a faint Nix snowflake in the card's corner. A click says so. */
+  #who > div {
+    position: relative;
+  }
+  .nix {
+    position: absolute;
+    left: 0.5rem;
+    bottom: 0.5rem;
+  }
+  .nix summary {
+    width: 18px;
+    height: 18px;
+    background: #7ebae4;
+    opacity: 0.3;
+    list-style: none;
+    cursor: pointer;
+    mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' shape-rendering='crispEdges'><path d='M4 0h1v9H4zM1 1h1v1H1zM7 1h1v1H7zM2 2h1v1H2zM6 2h1v1H6zM0 4h9v1H0zM2 6h1v1H2zM6 6h1v1H6zM1 7h1v1H1zM7 7h1v1H7zM3 3h3v3H3z'/></svg>");
+    transition: opacity 0.2s;
+  }
+  .nix .snow,
+  .nix p {
+    transition: opacity 0.3s;
+  }
+  .nix.going .snow,
+  .nix.going p {
+    opacity: 0;
+  }
+  .nix summary::-webkit-details-marker {
+    display: none;
+  }
+  .nix summary:hover,
+  .nix[open] summary {
+    opacity: 1;
+  }
+  .snow {
+    position: absolute;
+    left: 3rem;
+    bottom: calc(100% + 2.75rem);
+    width: 192px;
+    height: 192px;
+    image-rendering: pixelated;
+    filter: drop-shadow(0 0 6px #7ebae4) drop-shadow(0 0 18px rgb(82 119 195 / 0.8));
+    animation: appear 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+    pointer-events: none;
+  }
+  @keyframes appear {
+    from {
+      transform: scale(0) rotate(-90deg);
+      opacity: 0;
+    }
+  }
+  /* On wide screens the flake and its words sit out to the left, clear of the text. */
+  @media (min-width: 800px) {
+    .snow {
+      left: calc(-192px - 3rem);
+      bottom: 3rem;
+    }
+    .nix p {
+      left: calc(-96px - 3rem) !important;
+      bottom: 2.25rem !important;
+    }
+  }
+  /* Centred under the flake. */
+  .nix p {
+    position: absolute;
+    left: calc(96px + 3rem);
+    transform: translateX(-50%);
+    bottom: calc(100% + 0.5rem);
+    padding: 0.4rem 0.6rem;
+    border: 1px solid #7ebae4;
+    background: var(--black);
+    color: #7ebae4;
+    font: 400 14px/1 var(--font-pixel);
+    -webkit-font-smoothing: none;
+    white-space: nowrap;
+  }
+  @keyframes twinkle {
+    0%, 70% { opacity: 1; }
+    75% { opacity: 0.25; }
+    85% { opacity: 1; transform: scale(1.4); }
+    92% { transform: none; }
+  }
+  /* Cosmic energy behind the chips: a plasma drawn 4px a pixel, slowly changing shape. */
+  .energy {
+    position: relative;
+    isolation: isolate;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .energy canvas {
+    position: absolute;
+    inset: -3rem -2rem;
+    z-index: -1;
+    width: calc(100% + 4rem);
+    height: calc(100% + 6rem);
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+  /* Clear of the rail's label. */
+  @media (min-width: 800px) {
+    .energy {
+      max-width: calc(100% - 5rem);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chips li::before {
+      animation: none;
+    }
   }
 </style>

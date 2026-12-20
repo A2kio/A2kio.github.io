@@ -2,10 +2,11 @@
 import { Font } from 'astro:assets';
 import { ClientRouter } from 'astro:transitions';
 import Arrow from '../components/Arrow.astro';
+import Pixel from '../components/Pixel.astro';
 import Sky from '../components/Sky.astro';
 import Up from '../components/Up.astro';
 import type { Sky as SkyName } from '../constellations';
-import { copyFor, email, instagram, links, name } from '../site';
+import { coordinates, copyFor, email, instagram, links, name } from '../site';
 
 interface Props {
   title?: string;
@@ -54,7 +55,7 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
       {
         pages.map(([href, label]) => (
           <a href={base + href} aria-current={here === href ? 'page' : undefined}>
-            {label}
+            <Pixel text={label} />
             {href === '/work' && <sup>{t.projects.length}</sup>}
             {href === '/contact' && <Arrow />}
           </a>
@@ -67,7 +68,7 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
         sections.map(([id, label], i) => (
           <a href={`#${id}`} aria-current={i === 0 ? 'true' : undefined}>
             <span aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-            <span class="label">{label}</span>
+            <span class="label"><Pixel text={label} /></span>
           </a>
         ))
       }
@@ -89,20 +90,19 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
           </div>
           <div>
             <h2>{t.elsewhere}</h2>
-            <ul>{links.map((l) => <li><a href={l.href}>{l.label} <Arrow /></a></li>)}</ul>
+            <ul>{[...links, instagram].map((l) => <li><a href={l.href}>{l.label} <Arrow /></a></li>)}</ul>
           </div>
           <div class="wide">
             <h2>{contact}</h2>
             <ul><li><a href={`mailto:${email}`}>{email} <Arrow /></a></li></ul>
           </div>
           <div class="wide">
-            <p class="head">{t.facts[0].label}</p>
-            <p>{t.facts[0].value}</p>
+            <p class="head">{t.facts[0].value}</p>
+            <p>{coordinates}</p>
           </div>
           <div class="wide last">
             <p>© {new Date().getFullYear()} {name}</p>
             <a class="up" href="#top"><Up /> {t.backToTop} <Up /></a>
-            <p>{instagram.label} <a href={instagram.href}>{instagram.handle}</a></p>
           </div>
         </footer>
       </div>
@@ -217,6 +217,36 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
     .inline {
       max-width: calc(100% - 5rem);
     }
+  }
+  /* Everything beside the heading sits on a card, clear of the moving letters behind it. */
+  .row > :not(h2) {
+    padding: 1.25rem 1.5rem;
+    border: 1px solid rgb(157 189 208 / 0.22);
+    background: rgb(4 5 7 / 0.8);
+  }
+  /* Lists marked with a pixel star, 2px a pixel. */
+  .stars {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0;
+    list-style: none;
+  }
+  .stars li {
+    position: relative;
+    padding-left: 1.75rem;
+  }
+  .stars li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: calc(0.725em - 7px);
+    width: 14px;
+    height: 14px;
+    background: var(--mint);
+    mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'><path d='M3 0h1v7H3zM0 3h7v1H0zM2 2h3v3H2z'/></svg>");
+  }
+  .glyph {
+    font: 400 1.25em/0 var(--font-terminal);
   }
   .row h2 {
     font-size: clamp(1.75rem, 3.1vw, 3.25rem);
@@ -335,7 +365,7 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
     gap: 0.4rem;
   }
   .lang span {
-    color: #4a4d50;
+    color: #6f7a82;
   }
   .lang a {
     color: var(--steel);
@@ -380,7 +410,7 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
     grid-template-columns: subgrid;
     place-items: stretch;
   }
-  .rail span {
+  .rail a > span {
     grid-area: 1 / 2;
     display: grid;
     place-items: center;
@@ -518,6 +548,12 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
     .compact {
       padding-bottom: 2rem;
     }
+    .row > :not(h2) {
+      padding: 1rem 1.1rem;
+    }
+    .stars li {
+      padding-left: 1.4rem;
+    }
     .row,
     h1 ~ p {
       font-size: 1.0625rem;
@@ -540,6 +576,8 @@ const here = Astro.url.pathname.replace(/(\.html|\/)$/, '').replace(/^\/cs(?=\/|
     }
     .pages {
       gap: 0.75rem;
+      /* Solid further down, so text scrolling under the menu does not show through. */
+      background: linear-gradient(rgb(4 5 7 / 0.97) 70%, transparent);
     }
     .pages a {
       gap: 0.4rem;

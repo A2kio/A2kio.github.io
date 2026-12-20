@@ -8,7 +8,8 @@ export const links = [
 ];
 export const instagram = { label: 'Instagram', handle: '@iblamefrederik', href: 'https://www.instagram.com/iblamefrederik/' };
 const school = { label: 'ssps.cz', href: 'https://ssps.cz/' };
-const coordinates = '50.0755°\u00a0N,\u00a014.4378°\u00a0E'; // never split over two lines
+// The center of Prague, no closer.
+export const coordinates = '50.0755°\u00a0N,\u00a014.4378°\u00a0E'; // never split over two lines
 
 interface Project {
   title: string;
@@ -24,24 +25,34 @@ const en = {
   lang: 'en',
   role: 'I study cybersecurity and build things people can really use. Right now, that is my own local AI assistant.',
   facts: [
-    { label: 'Prague\u00a05, Smíchov, 150\u00a000', value: coordinates },
+    { label: 'Location', value: 'Prague\u00a05, Smíchov' },
     { label: 'Focus', value: 'AI and Python' },
     { label: 'Open to', value: 'Real-world development' },
   ],
   bio: [
-    'I study cybersecurity at Smíchovská SPŠ, a technical secondary school in Prague, and often compete in CTFs. I enjoy technology most when it turns into something real, and I want to know how it works under the hood, not just how to use it.',
-    'I also pass on what I know. I teach Python at Gymnázium Oty Pavla and Blender at camps and summer schools, more than 100 students so far. At my own school I lead the AI lab community, where students build projects with AI.',
+    `I am ${name} and I study cybersecurity at Smíchovská SPŠ, a technical secondary school in Prague, and often compete in CTFs.`,
+    'I enjoy technology most when it turns into something real, and I want to know how it works under the hood, not just how to use it. Day to day I work on macOS.',
+    'I pass on what I know: I teach Python at Gymnázium Oty Pavla and Blender at camps and summer schools, more than 100 students so far.',
+    'At my own school I lead the AI lab community, where students build projects with AI.',
     'I learn fast and dive straight in. I am looking for opportunities to bring that to real-world development.',
   ],
-  crux: 'Křížek is Czech for “little cross”. The sky has one too: Crux, the Southern Cross, its smallest constellation.',
-  skills: [
-    'Python, C#, C++, JavaScript, Bash, SQL, HTML and CSS',
-    'PyTorch, TensorFlow, NumPy and Pandas',
-    'Speech recognition with faster-whisper, voice output with Piper',
-    'Cybersecurity and CTF competitions',
-    'Git, .NET, Blender, Unity and Roblox Studio',
-    'Teaching and leading a team',
+  nix: 'I use NixOS btw',
+  // Woven into the ground behind every page.
+  sayings: [
+    'Per aspera ad astra',
+    'Know thyself',
+    'Look up at the stars, not down at your feet',
+    'We are made of star stuff',
+    'Simplicity is the ultimate sophistication',
+    'The only way out is through',
+    'What we know is a drop, what we do not know is an ocean',
+    'The best way to predict the future is to invent it',
+    'First solve the problem, then write the code',
+    'Talk is cheap, show me the code',
+    'Stay hungry, stay foolish',
+    'Whoever wants to finds a way, whoever does not finds an excuse',
   ],
+  skills: ['Python', 'C#', 'C++', 'JavaScript', 'Bash', 'SQL', 'HTML', 'CSS', 'PyTorch', 'TensorFlow', 'NumPy', 'Pandas', 'faster-whisper', 'Piper', 'Git', '.NET', 'Blender', 'Unity', 'Roblox Studio', 'Cybersecurity', 'CTF', 'Teaching', 'Team lead'],
   projects: [
     {
       title: 'Voice assistant',
@@ -73,7 +84,7 @@ const en = {
       text: 'A student festival held under the auspices of the Czech President. I led the team from the first idea to the event itself and put together a program for 2,000 visitors, with dozens of student projects, talks, workshops and 11 bands.',
     },
   ] as Project[],
-  // Drawn in the pixel font of the menus: see the test.
+  // Drawn in the pixel font of the menus: see Pixel.astro.
   menu: { home: 'Home', work: 'Work', about: 'About', contact: 'Contact', intro: 'Intro', who: 'Who I am', tools: 'Tools' },
   workBy: `Projects by ${name}.`,
   aboutMe: `About ${name}.`,
@@ -100,24 +111,33 @@ const cs: typeof en = {
   lang: 'cs',
   role: 'Studuji kybernetickou bezpečnost a stavím věci, které lidé opravdu využijí. Právě teď je to vlastní lokální AI asistent.',
   facts: [
-    { label: '150\u00a000 Praha\u00a05 – Smíchov', value: coordinates },
+    { label: 'Lokalita', value: 'Praha\u00a05 – Smíchov' },
     { label: 'Zaměření', value: 'AI a Python' },
     { label: 'Hledám', value: 'Příležitost v reálném vývoji' },
   ],
   bio: [
-    'Studuji kybernetickou bezpečnost na Smíchovské SPŠ v Praze a často se účastním CTF soutěží. Technologie mě baví ve chvíli, kdy z nich vznikne něco reálného, a zajímá mě, jak fungují pod kapotou, ne jen jak je používat.',
-    'Znalosti předávám dál. Učím Python na Gymnáziu Oty Pavla a Blender na kempech a letních školách, celkem už přes 100 studentů. Na své škole vedu komunitu AI labu, která tvoří projekty s pomocí AI.',
+    `Jsem ${name} a studuji kybernetickou bezpečnost na Smíchovské SPŠ v Praze. Často se účastním CTF soutěží.`,
+    'Technologie mě baví ve chvíli, kdy z nich vznikne něco reálného, a zajímá mě, jak fungují pod kapotou, ne jen jak je používat. Na každý den pracuji na macOS.',
+    'Znalosti předávám dál: učím Python na Gymnáziu Oty Pavla a Blender na kempech a letních školách, celkem už přes 100 studentů.',
+    'Na své škole vedu komunitu AI labu, která tvoří projekty s pomocí AI.',
     'Učím se rychle a pouštím se do věcí bez zaváhání. Hledám příležitosti, kde můžu tenhle přístup zúročit v reálném vývoji.',
   ],
-  crux: 'Křížek je malý kříž. Jeden má i obloha: Jižní kříž, své nejmenší souhvězdí.',
-  skills: [
-    'Python, C#, C++, JavaScript, Bash, SQL, HTML a CSS',
-    'PyTorch, TensorFlow, NumPy a Pandas',
-    'Rozpoznávání řeči s faster-whisper, hlasový výstup s Piperem',
-    'Kybernetická bezpečnost a CTF soutěže',
-    'Git, .NET, Blender, Unity a Roblox Studio',
-    'Výuka a vedení týmu',
+  nix: 'Mimochodem, používám NixOS',
+  sayings: [
+    'Per aspera ad astra',
+    'Poznej sám sebe',
+    'Dívej se ke hvězdám, ne pod nohy',
+    'Jsme z hvězdného prachu',
+    'Jednoduchost je vrcholem dokonalosti',
+    'Jediná cesta ven vede skrz',
+    'Co víme, je kapka, co nevíme, je oceán',
+    'Budoucnost nejlépe předpovíš tak, že ji vynalezneš',
+    'Nejdřív vyřeš problém, pak piš kód',
+    'Mluvit je snadné, ukaž mi kód',
+    'Zůstaň hladový, zůstaň pošetilý',
+    'Kdo chce, hledá způsob, kdo nechce, hledá důvod',
   ],
+  skills: ['Python', 'C#', 'C++', 'JavaScript', 'Bash', 'SQL', 'HTML', 'CSS', 'PyTorch', 'TensorFlow', 'NumPy', 'Pandas', 'faster-whisper', 'Piper', 'Git', '.NET', 'Blender', 'Unity', 'Roblox Studio', 'Kyberbezpečnost', 'CTF', 'Výuka', 'Vedení týmu'],
   projects: [
     {
       title: 'Hlasový asistent',
@@ -149,7 +169,7 @@ const cs: typeof en = {
       text: 'Studentský festival pod záštitou prezidenta ČR. Vedl jsem tým od prvního návrhu po realizaci a sestavil program pro 2\u00a0000 návštěvníků s desítkami studentských projektů, přednáškami, workshopy a 11 kapelami.',
     },
   ],
-  menu: { home: 'Úvod', work: 'Práce', about: 'Profil', contact: 'Kontakt', intro: 'Úvod', who: 'Kdo jsem', tools: 'Nástroje' },
+  menu: { home: 'Úvod', work: 'Práce', about: 'O mně', contact: 'Kontakt', intro: 'Úvod', who: 'Kdo jsem', tools: 'Nástroje' },
   workBy: `Projekty, které vytvořil ${name}.`,
   aboutMe: `${name}: kdo jsem a s čím pracuji.`,
   contactMe: `Kontakt na mě: ${name}.`,

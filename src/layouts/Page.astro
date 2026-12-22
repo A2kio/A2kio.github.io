@@ -553,100 +553,99 @@ const person = {
       text-align: left;
     }
   }
+  /* Phones: the menu becomes a tab bar under the thumb, the rail goes, and the sky gives way to the content sooner. */
   @media (max-width: 799px) {
+    :root {
+      --rail: 0px;
+      --tabs: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+    }
+    /* A dark band under the corner logo and the languages, so text scrolling past does not clash with them. */
+    body::before {
+      content: '';
+      position: fixed;
+      z-index: 1;
+      inset: 0 0 auto;
+      height: 4.5rem;
+      background: linear-gradient(rgb(4 5 7 / 0.95) 55%, transparent);
+      pointer-events: none;
+    }
     .top {
-      padding-top: 6.5rem;
+      min-height: 42svh;
+      padding-top: 5.5rem;
+    }
+    .horizon {
+      height: 22svh;
     }
     .row {
       grid-template-columns: 1fr;
       gap: 1rem;
-      padding-block: 2rem clamp(3rem, 9svh, 5rem);
+      padding-block: 2rem 3rem;
     }
     .compact {
       padding-bottom: 2rem;
     }
     .row > :not(h2) {
-      padding: 1rem 1.1rem;
+      padding: 1.1rem 1.15rem;
     }
     .stars li {
-      padding-left: 1.4rem;
+      padding-left: 1.5rem;
     }
     .row,
     h1 ~ p {
-      font-size: 1.0625rem;
-      line-height: 1.5;
+      font-size: 1.125rem;
+      line-height: 1.55;
     }
     h1 {
-      font-size: clamp(2.25rem, 10.5vw, 3.5rem);
+      font-size: clamp(2.75rem, 13vw, 4rem);
     }
     h1 ~ p {
       margin-top: 0.5rem;
     }
     .row h2 {
-      font-size: 1.4rem;
+      font-size: 1.6rem;
     }
     .mono {
-      font-size: 0.8rem;
-    }
-    :root {
-      --rail: 2.25rem;
+      font-size: 0.85rem;
     }
     .pages {
-      gap: 0.75rem;
-      /* Solid further down, so text scrolling under the menu does not show through. */
-      background: linear-gradient(rgb(4 5 7 / 0.97) 70%, transparent);
+      inset: auto 0 0;
+      gap: 0;
+      height: var(--tabs);
+      padding: 0 0 env(safe-area-inset-bottom, 0px);
+      border-top: 1px solid #4a4d50;
+      background: rgb(8 9 11 / 0.97);
+      pointer-events: auto;
     }
-    .pages a {
-      gap: 0.4rem;
+    .pages > a {
+      flex: 1;
+      justify-content: center;
+      height: 3.5rem;
       letter-spacing: -1px;
     }
-    .pages svg {
-      display: none;
+    .pages > a[aria-current] {
+      color: var(--mint);
+      box-shadow: inset 0 2px var(--mint);
     }
-    /* No room beside the text: numbers only, names stay for screen readers. */
-    .rail {
-      grid-template-columns: 0 var(--rail);
-    }
-    .rail .label {
-      opacity: 0;
-      pointer-events: none;
-    }
-  }
-  /* The menu fills the width, so the languages stack in the corner, on top of the rail. */
-  @media (max-width: 599px) {
-    .lang {
-      position: fixed;
-      top: 0.5rem;
-      right: 0;
-      flex-direction: column;
-      gap: 0;
-      width: var(--rail);
-    }
-    .lang span {
-      display: none;
-    }
-  }
-  @media (max-width: 429px) {
-    :lang(cs) > body .pages > a:first-of-type {
-      display: none;
-    }
-    .pages {
-      gap: 0.5rem;
-    }
+    .pages svg,
     .pages sup {
       display: none;
     }
-  }
-  @media (max-width: 339px) {
-    .pages {
-      gap: 0.25rem;
-      padding-right: 0.25rem;
+    .lang {
+      position: fixed;
+      top: 1.25rem;
+      right: var(--edge);
     }
-  }
-  /* The logo still links home. */
-  @media (max-width: 379px) {
-    .pages > a:first-of-type {
+    .rail {
       display: none;
+    }
+    .dissolve {
+      height: 14svh;
+    }
+    .peaks {
+      height: 55svh;
+    }
+    footer {
+      padding-bottom: calc(1.25rem + var(--tabs));
     }
   }
   @media (prefers-reduced-motion: reduce) {

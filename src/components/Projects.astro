@@ -4,6 +4,7 @@ import { copyFor } from '../site';
 const { projects } = copyFor(Astro.params.lang);
 ---
 
+<div class="deck">
 {
   projects.map((p, i) => (
     <section class="row" id={`project-${i + 1}`}>
@@ -18,9 +19,41 @@ const { projects } = copyFor(Astro.params.lang);
     </section>
   ))
 }
+</div>
 
 <style>
   .mono {
     color: var(--lavender);
+  }
+  /* Rows on wide screens. */
+  .deck {
+    display: contents;
+  }
+  /* On phones, cards side by side to swipe through; the next one peeks in from the edge. */
+  @media (max-width: 799px) {
+    .deck {
+      display: flex;
+      gap: 0.75rem;
+      margin-inline: calc(-1 * var(--edge));
+      padding: 2rem var(--edge) 3rem;
+      border-top: 1px solid var(--steel);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: var(--edge);
+      scrollbar-width: none;
+    }
+    .row {
+      flex: 0 0 86%;
+      padding: 1.25rem 1.15rem;
+      border: 1px solid rgb(157 189 208 / 0.22);
+      background: rgb(4 5 7 / 0.8);
+      scroll-snap-align: start;
+    }
+    .row > div {
+      padding: 0;
+      border: 0;
+      background: none;
+    }
   }
 </style>
